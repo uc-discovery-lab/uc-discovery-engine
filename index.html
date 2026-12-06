@@ -1,0 +1,223 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Repeat-Booking Discovery Engine</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#5f5c54;--card:#fff;--bd:#d6d2c6;--acc:#0b5cad;--warn:#9a4a00;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15151a;--fg:#ecebe6;--mut:#a8a59c;--card:#1e1e25;--bd:#3a3a44;--acc:#7db4ee;--warn:#f0a64d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15151a;--fg:#ecebe6;--mut:#a8a59c;--card:#1e1e25;--bd:#3a3a44;--acc:#7db4ee;--warn:#f0a64d;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin:14px 0}
+.mut{color:var(--mut);font-size:14px}.warn{color:var(--warn)}
+textarea{width:100%;min-height:150px;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:10px;font:14px/1.4 ui-monospace,Menlo,Consolas,monospace}
+button,select{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);cursor:pointer}
+button.p{background:var(--acc);color:var(--bg);border-color:var(--acc);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}
+.tr{background:var(--bd);border-radius:5px;height:10px;min-width:70px}.bar{background:var(--acc);height:10px;border-radius:5px}
+.kpi{display:flex;gap:12px;flex-wrap:wrap}.kpi div{flex:1;min-width:110px;border:1px solid var(--bd);border-radius:8px;padding:8px}.kpi b{font-size:22px;display:block}
+#brief{white-space:pre-wrap;font-size:15px}
+</style></head><body><main>
+<h1>Repeat-Booking Discovery Engine</h1>
+<p class="mut">Finds why customers do or don’t book home services again, from public posts you paste in. It codes each post against a repeat-booking codebook, contrasts return posts with churn posts, flags bias, and measures its own accuracy against 20 posts you label by hand.</p>
+<div class="card"><h2>1. Load public posts</h2>
+<p class="mut">InstaHelp (quick-service housekeeping) is excluded automatically, matching the case metric. One post per line. Optional format: <code>source|rating|text</code>. Use only public, permitted sources (store reviews, Reddit, YouTube comments, complaint sites, shareholder letters). This page can’t fetch sites itself, so export or paste the text.</p>
+<textarea id="raw" placeholder="Paste posts here…"></textarea>
+<div class="row"><input type="file" id="f" accept=".txt,.csv,.tsv,.md" multiple><button id="demo">Load synthetic demo</button><button class="p" id="run">Analyze (rules)</button><button class="p" id="cl">Analyze with AI</button></div>
+<div class="row"><label for="th">AI match threshold</label><input id="th" type="range" min="0.25" max="0.6" step="0.01" value="0.38"><span id="thv">0.38</span><span class="mut">Tune it against your golden set; lower tags more posts.</span></div>
+<p class="mut"><b>AI mode is free and needs no sign-in.</b> An open-source sentence-embedding model (all-MiniLM-L6-v2, about 23 MB) downloads once and runs on this device. Posts never leave your browser, and there is no API key or cost.</p>
+<p id="st" class="mut" role="status"></p></div>
+<div class="card"><h2>How the data is gathered</h2><p class="mut">Permitted public sources only; never logged-in Urban Company pages or the app. This page analyses text you paste in, so log each batch (source, date, query, count) for the evidence log.</p><ul class="mut" style="margin:0;padding-left:20px"><li><b>Play Store and App Store reviews:</b> the public listing, newest first and each star level separately (all five levels are needed for reweighting).</li><li><b>Reddit:</b> the site’s own search in city subreddits (for example r/bangalore, r/delhi, r/mumbai) for phrases like “urban company again”, “stopped using urban company” and “local plumber or urban company”.</li><li><b>Trustpilot and complaint sites:</b> the public review pages for the company.</li><li><b>YouTube:</b> comments on public cleaning and AC-service videos.</li><li><b>Shareholder letters and earnings calls:</b> passages from the company’s public investor pages.</li></ul></div>
+<div id="out"></div>
+</main><script>
+const OTH="Other / none";
+const T=[
+["No post-service follow-up","After service",/follow.?up|no one (called|contacted|checked)|never (heard|called)|check.?in|reminder/i],
+["Reactive, breakdown-triggered need","Need recognition",/suddenly|broke|leak|emergency|urgent|only when|stopped working|not working/i],
+["Planned or seasonal need","Need recognition",/before (the )?(summer|diwali|monsoon|winter)|diwali|festival|every (year|month|season)|annual/i],
+["Local or neighbour alternative","Choosing provider",/neighbou?r|local (guy|person|plumber|electrician|shop)|my (maid|plumber|electrician|guy)|whatsapp|society group|family|relative|friend/i],
+["Professional consistency","Service quality",/different (person|professional|guy|technician)|same (professional|person|guy|technician)|inconsistent|quality (varies|dropped)|not the same/i],
+["Unaware of other services","Need recognition",/didn.?t know|did not know|not aware|only (use|used|for)|other services|also offer/i],
+["Price versus value","Choosing provider",/expensive|costly|overpriced|price|cheaper|charges/i],
+["Rebooking friction","Rebooking",/slot|unavailable|not available|reschedul|cancel|hard to book|app (crash|slow|bug)|no (professional|technician)/i],
+["Trust and safety","Choosing provider",/trust|safe|background|stranger|theft|verified/i],
+["Support and resolution","After service",/refund|redo|support|complaint|customer care|warranty|resolv/i],
+["Forgot or out of mind","Recall at need",/forgot|slipped my mind|didn.?t (think|remember)|out of mind/i],
+["No need arose","Need recognition",/haven.?t needed|didn.?t need|no need|nothing (else )?to (fix|repair|clean)/i]];
+const NAMES=T.map(t=>t[0]);
+const CAT=[["AC / appliance",/\bac\b|air condition|fridge|washing machine|geyser|\bro\b|appliance/i],["Deep cleaning",/deep clean|bathroom clean|kitchen clean|sofa|cleaning/i],["Salon / beauty",/salon|facial|waxing|haircut|massage|beauty|manicure|spa\b/i],["Plumber",/plumb|\btap\b|leak|pipe/i],["Electrician",/electric|wiring|switch/i],["Pest control",/pest|cockroach|termite/i],["Painting / repair",/paint|carpent|repair|furniture/i]];
+const CITY=/delhi|mumbai|bengaluru|bangalore|gurgaon|gurugram|hyderabad|pune|chennai|kolkata|noida/i;
+const CHURN=/never (again|going to|use|book)|never\b[^.]{0,40}\bagain|won.?t (book|use)|will not (use|book)|not (going to|gonna) use|(stop|stopped|quit) (using|booking)|will stop|switched (to|over)|uninstall|delet(e|ing) (my )?(account|the app)|\bmoved (to|a lot|much)\b|done with|zero use|haven.?t (booked|used)|uses? other (platforms|apps)|(use|try|book) (snabbit|pronto|slash|yes madam)|snabbit is|other apps are|recommends? (another|other)|competitor (helped|bailed)|better to (find|book|hire|employ)|(hire|find) a local|discontinue|now (an )?avoid|avoid (it|the company)/i;
+const RET=/\b(book|use|using|booked|used)\b[^.]{0,25}\bagain|will (definitely )?(book|use)\b|would book again|regular (customer|user)s?\b|been using|using (it|the app|uc|urban company )?since|since 20\d\d|on and off|always (book|use|satisfied)|\bloyal\b|long-time|continue (to use|using|to engage)|keep using|looking forward to using|request the same|second chance|every day for|\b(used|using|availing)\b[^.]{0,40}\b(for|since|from)\b[^.]{0,15}\b(\d+|a few|two|three|four|five|many)\b[^.]{0,10}\byears?|\bboth times\b|\bmultiple times through\b|done multiple times|\bgo-to\b|\ba couple of times\b|\bused it frequently\b|\bonly book with\b|\bmany (small )?jobs\b|\bmy trusted\b|\bevery month\b/i;
+const sig=t=>CHURN.test(t)?"churn":RET.test(t)?"return":"unclear";
+const DRV={"No post-service follow-up":["Recall","yes"],"Reactive, breakdown-triggered need":["Need arises","partly"],"Planned or seasonal need":["Need arises","yes"],"Local or neighbour alternative":["Consideration","partly"],"Professional consistency":["Trust in repeat quality","no"],"Unaware of other services":["Recall","yes"],"Price versus value":["Value perception","no"],"Rebooking friction":["Booking success","partly"],"Trust and safety":["Trust in repeat quality","partly"],"Support and resolution":["Trust in repeat quality","no"],"Forgot or out of mind":["Recall","yes"],"No need arose":["Need arises","partly"]};
+const HH=[["With kids",/kids?\b|child|baby|toddler/i],["Elderly parents",/parents|mother|father|elderly|in-laws?/i],["Bachelor / PG / flatmates",/bachelor|\bpg\b|flatmate|roommate/i],["Renting / tenant",/\brent(ed|ing)?\b|tenant|landlord/i],["Working couple",/working couple|both (of us )?work/i]];
+const CH=[["Friend or family referral",/(friend|colleague|neighbou?r|relative)s? (told|suggested|recommended|referred)|recommended (it|by)|referral/i],["Search or ads",/google|searched|saw an ad|instagram|facebook/i],["App store",/app store|play store ad|downloaded/i],["Society / RWA",/society|rwa|apartment group/i]];
+const GR=/refund|\bbad\b|worst|poor|late|no.?show|rude|damage|overcharg|waste|disappoint|complaint|redo|unprofessional|scam|didn.?t show/i;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DEMO=`Play Store|2|Booked AC service in Delhi. Technician was fine but nobody followed up after, and when the geyser broke I just called my neighbour’s plumber.
+Play Store|5|Booked deep cleaning before Diwali again this year. Same professional came, I book every year before the festival.
+Reddit|3|I only use Urban Company for salon. Didn’t know they also do plumbing or pest control until a friend said.
+Play Store|1|Different technician each time and quality varies. Won’t book again, switched to a local guy from our society WhatsApp group.
+Reddit|4|AC service was great, but the app shows no slots most evenings so I rescheduled twice and gave up the second time.
+Trustpilot|2|Price is higher than local rates for a simple tap repair. Used once, never again.
+Reddit|5|Regular user for waxing and facials in Bengaluru, always book through the app because I trust the verified professionals.
+YouTube|3|Cleaning was good. Honestly I forgot about the app until my bathroom started leaking and by then I had already asked my maid’s husband.
+Play Store|2|Refund took weeks after a redo request. Customer care kept closing the complaint. Uninstalled.
+Reddit|4|We book AC servicing every summer before it gets hot, but for everything else we ask family for a contact.
+Reddit|3|Used it once for a bathroom deep clean and it went fine. Honestly forgot about the app and haven’t needed anything since.
+Play Store|4|Found it through a friend who recommended it when we moved into a rented flat with two kids. Booked again for the AC every summer.`;
+let items=[];
+function st(m,w){$("st").textContent=m;$("st").className=w?"warn":"mut"}
+const IH=/insta ?help|insta ?maid|instamaid|insta (service|saver|gold|regular|active)|urban insta/i;let IHX=0;
+const ihNote=()=>IHX?" "+IHX+" InstaHelp line"+(IHX>1?"s were":" was")+" excluded, as the case metric does not count InstaHelp.":"";
+function parse(raw){const L=raw.split(/\n+/).map(s=>s.trim()).filter(s=>s.length>15);IHX=L.filter(s=>IH.test(s)).length;return L.filter(s=>!IH.test(s)).map((s,i)=>{const p=s.split("|");const o=p.length>=3?{source:p[0].trim(),rating:parseFloat(p[1])||null,text:p.slice(2).join("|").trim()}:{source:"pasted",rating:null,text:s};return {id:i+1,...o,themes:[],signal:"unclear",cat:"Unspecified",city:"Unspecified",by:"rules"}})}
+function rules(it){const pick=L=>{const x=L.find(c=>c[1].test(it.text));return x?x[0]:"Not stated"};it.hh=pick(HH);it.ch=pick(CH);it.gr=GR.test(it.text);it.themes=T.filter(t=>t[2].test(it.text)).map(t=>t[0]);it.signal=sig(it.text);const c=CAT.find(c=>c[1].test(it.text));it.cat=c?c[0]:"Unspecified";const m=it.text.match(CITY);it.city=m?m[0][0].toUpperCase()+m[0].slice(1).toLowerCase():"Unspecified";it.rt=it.themes.slice()}
+function load(){items=parse($("raw").value);if(!items.length){st("Paste at least one post (15+ characters per line).",1);return false}return true}
+function runRules(){if(!load())return;items.forEach(rules);render();st(items.length+" posts coded with the rule-based tagger."+ihNote())}
+const LIB="https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
+const PROTO={
+"No post-service follow-up":["Nobody followed up after the service was done","I never heard from them again after the job","No reminder or check-in after the visit"],
+"Reactive, breakdown-triggered need":["Something suddenly broke and I needed help urgently","I only call a technician when something stops working","There was a leak and it was an emergency"],
+"Planned or seasonal need":["I get it done every year before the festival","We service the AC before every summer","I book this on a regular schedule"],
+"Local or neighbour alternative":["I called a local plumber my neighbour recommended","I asked family or the society WhatsApp group for someone","My maid knew a person who could do it"],
+"Professional consistency":["A different professional came every time","Quality varies depending on who shows up","I want the same person who came last time"],
+"Unaware of other services":["I didn't know they offered that service","I only use the app for one thing","I wasn't aware they also do repairs"],
+"Price versus value":["It is too expensive compared to local rates","The charges are higher than I expected"],
+"Rebooking friction":["No slots were available when I tried to book again","I had to reschedule several times","The app made it hard to book"],
+"Trust and safety":["I trust the verified professionals","I am not comfortable letting a stranger into my home"],
+"Support and resolution":["Customer care did not resolve my complaint","The refund took weeks"],
+"Forgot or out of mind":["I forgot about the app until I needed something","It slipped my mind that I could book there","I didn't think of using it again"],
+"No need arose":["I haven't needed any service since then","There was nothing else to fix at home"]};
+const SIGP={return:["I booked them again","I use it regularly and keep booking","I always book through the app"],churn:["I stopped using the app","I will never book again","I switched to someone else"]};
+const GRP=["The service was bad and the professional did a poor job","I had a problem with the service and complained"];
+let embP=null;
+function embedder(){if(!embP){embP=(async()=>{const m=await import(LIB);if(m.env)m.env.allowLocalModels=false;
+ const p=await m.pipeline("feature-extraction","Xenova/all-MiniLM-L6-v2",{progress_callback:x=>{if(x&&x.status==="progress"&&/onnx/.test(x.file||""))st("Downloading the AI model (one time): "+Math.round(x.progress||0)+"%")}});
+ return async t=>(await p(t,{pooling:"mean",normalize:true})).tolist()})();embP.catch(()=>{embP=null})}return embP}
+const dot=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s};
+const best=(v,P)=>Math.max(...P.map(p=>dot(v,p)));
+let PV=null;
+async function protoVecs(E){if(PV)return PV;const names=Object.keys(PROTO),all=[];names.forEach(k=>PROTO[k].forEach(s=>all.push(s)));
+ const sg=[...SIGP.return,...SIGP.churn,...GRP],V=await E([...all,...sg]);let i=0;const th={};names.forEach(k=>{th[k]=PROTO[k].map(()=>V[i++])});
+ PV={th,ret:SIGP.return.map(()=>V[i++]),chu:SIGP.churn.map(()=>V[i++]),gr:GRP.map(()=>V[i++])};return PV}
+const TH=()=>parseFloat($("th").value);
+function assignAI(it){if(!it.sims)return;const t=TH(),e=Object.entries(it.sims).sort((a,b)=>b[1]-a[1]);
+ it.themes=e[0][1]>=t?e.filter(x=>x[1]>=Math.max(t,e[0][1]-0.04)).slice(0,3).map(x=>x[0]):[];it.ct=it.themes.slice()}
+async function runAI(){
+ if(!load())return;items.forEach(rules);
+ if(items.length>1500){st("AI mode handles up to 1,500 posts per run; using the first 1,500.",1);items=items.slice(0,1500)}
+ let E;try{st("Loading the AI model…");E=await embedder()}catch(e){render();st("Couldn’t load the AI model (it needs internet once, about 23 MB). Showing rule-based coding instead.",1);return}
+ try{const P=await protoVecs(E);
+  for(let i=0;i<items.length;i+=16){st("AI is reading posts "+(i+1)+"–"+Math.min(i+16,items.length)+" of "+items.length+"…");
+   const ch=items.slice(i,i+16),V=await E(ch.map(c=>c.text.slice(0,600)));
+   ch.forEach((it,k)=>{const v=V[k];it.vec=v;it.sims={};for(const n in P.th)it.sims[n]=best(v,P.th[n]);
+    if(it.signal==="unclear"){const r=best(v,P.ret),c=best(v,P.chu);if(Math.max(r,c)>=0.45&&Math.abs(r-c)>=0.05)it.signal=r>c?"return":"churn"}
+    if(!it.gr&&best(v,P.gr)>=0.5)it.gr=true;it.by="ai";assignAI(it)});
+   await new Promise(r=>setTimeout(r,0))}
+  render();st("Done. "+items.length+" posts coded by the in-browser AI at threshold "+TH().toFixed(2)+"."+ihNote());
+ }catch(e){render();st("The AI pass stopped partway. Showing what was coded so far.",1)}
+}
+const STOP=new Set("i me my we our you your it its the a an and or but if so to of in on at for with from by is was were be been are am have has had do did not no this that these those they them their there then than as just very also can could would will about after before when what which who into out up all any some more most only other again once even still too really get got one urban company uc app service services booked book booking time".split(" "));
+function clusters(){const pool=items.filter(i=>i.vec&&!i.themes.length);if(pool.length<6)return{pool,cl:[]};
+ const k=Math.min(5,Math.floor(pool.length/3)),r=rng(11);let C=[];const used=new Set();
+ while(C.length<k){const j=Math.floor(r()*pool.length);if(!used.has(j)){used.add(j);C.push(pool[j].vec.slice())}}
+ let A=[];for(let it=0;it<15;it++){A=pool.map(p=>{let b=0,bs=-2;C.forEach((c,ci)=>{const s=dot(p.vec,c);if(s>bs){bs=s;b=ci}});return b});
+  C=C.map((c,ci)=>{const m=pool.filter((p,pi)=>A[pi]===ci);if(!m.length)return c;const s=new Array(c.length).fill(0);m.forEach(p=>p.vec.forEach((x,d)=>s[d]+=x));const n=Math.hypot(...s)||1;return s.map(x=>x/n)})}
+ const words=t=>t.toLowerCase().match(/[a-z]{3,}/g)||[],df={};pool.forEach(p=>new Set(words(p.text)).forEach(w=>df[w]=(df[w]||0)+1));
+ const cl=C.map((c,ci)=>{const m=pool.filter((p,pi)=>A[pi]===ci);if(!m.length)return null;const tf={};m.forEach(p=>new Set(words(p.text)).forEach(w=>{if(!STOP.has(w))tf[w]=(tf[w]||0)+1}));
+  const kw=Object.entries(tf).filter(x=>x[1]>1||m.length<3).sort((a,b)=>(b[1]/(df[b[0]]||1)*b[1])-(a[1]/(df[a[0]]||1)*a[1])).slice(0,5).map(x=>x[0]);
+  const rep=m.map(p=>[dot(p.vec,c),p]).sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>x[1].text);return{n:m.length,kw,rep}}).filter(Boolean).sort((a,b)=>b.n-a.n);
+ return{pool,cl}}
+const pc=x=>Math.round(100*x)+"%";
+const quiet=i=>i.signal!=="return"&&(i.themes.includes("Forgot or out of mind")||i.themes.includes("No need arose")||(i.signal==="churn"&&!i.gr));
+const fitW={yes:1,partly:.6,no:.1};
+const neg=()=>items.filter(i=>i.signal==="churn"||(i.rating&&i.rating<=2)).length/items.length;
+const cnt=f=>{const m={};items.forEach(i=>{const k=f(i);m[k]=(m[k]||0)+1});return Object.entries(m).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+" "+v).join(" · ")};
+function stats(){
+ const n=items.length,R=items.filter(i=>i.signal==="return").length,C=items.filter(i=>i.signal==="churn").length;
+ const by={};T.forEach(t=>by[t[0]]={n:0,r:0,c:0,q:"",src:new Set()});
+ items.forEach(i=>i.themes.forEach(h=>{const o=by[h];o.n++;o.src.add(i.source);if(i.signal==="return")o.r++;if(i.signal==="churn")o.c++;if(!o.q)o.q=i.text}));
+ const opp=Object.entries(by).filter(e=>e[1].n).map(([k,o])=>{const d=DRV[k]||["","no"];const sep=R&&C?(o.c/C-o.r/R):null;const reach=o.n/n;return{k,o,drv:d[0],fit:d[1],reach,sep,score:reach*(1+Math.max(0,sep||0))*fitW[d[1]]}}).sort((a,b)=>b.score-a.score);
+ return{n,R,C,opp,nonret:items.filter(i=>i.signal!=="return").length,qc:items.filter(quiet).length};
+}
+function srcRows(){const m={};items.forEach(i=>{const o=m[i.source]=m[i.source]||{n:0,s:0,sn:0,c:0};o.n++;if(i.rating){o.s+=i.rating;o.sn++}if(i.signal==="churn")o.c++});return Object.entries(m).map(([k,o])=>[k,o.n,o.sn?(o.s/o.sn).toFixed(1):"n/a",pc(o.c/o.n)])}
+function emergeCard(){if(!items.some(i=>i.vec))return `<div class=card><h2>Emergent themes</h2><p class=mut>Run Analyze with AI to cluster posts that fit no codebook theme and surface new themes.</p></div>`;
+ const {pool,cl}=clusters();return `<div class=card><h2>Emergent themes (outside the codebook)</h2><p class=mut>${pool.length} posts matched no codebook theme at this threshold. The AI groups them by meaning (k-means on embeddings). If a group is coherent, name it and add it to the codebook. That is how the codebook grows from the data instead of from my assumptions.</p>${cl.length?cl.map((c,i)=>`<p><b>Group ${i+1} · ${c.n} posts</b> · key words: ${esc(c.kw.join(", ")||"n/a")}</p><ul class=mut>${c.rep.map(t=>`<li>${esc(t.slice(0,160))}</li>`).join("")}</ul>`).join(""):"<p class=mut>Fewer than 6 unmatched posts, so nothing to cluster.</p>"}</div>`}
+function render(){
+ const s=stats(),n=s.n,R=s.R,C=s.C;
+ const th=s.opp.map((p,k)=>`<tr><td>${k+1}</td><td>${esc(p.k)}</td><td>${esc(p.drv)}</td><td>${esc(p.fit)}</td><td>${pc(p.reach)}</td><td>${p.sep==null?"n/a":(p.sep>=0?"+":"")+Math.round(100*p.sep)+" pp"}</td><td>${p.o.r}/${R} · ${p.o.c}/${C}</td><td>${p.o.src.size}</td><td><b>${p.score.toFixed(2)}</b></td><td class=mut>${esc(p.o.q.slice(0,110))}</td></tr>`).join("");
+ const cats={};items.forEach(i=>{(cats[i.cat]=cats[i.cat]||[]).push(i)});
+ const cat=Object.entries(cats).sort((a,b)=>b[1].length-a[1].length).map(([k,a])=>{const m={};a.forEach(i=>i.themes.forEach(h=>m[h]=(m[h]||0)+1));const top=Object.entries(m).sort((x,y)=>y[1]-x[1]).slice(0,2).map(x=>x[0]).join("; ")||"no theme matched";return `<tr><td>${esc(k)}</td><td>${a.length}</td><td>${esc(top)}</td></tr>`}).join("");
+ const silent=s.opp.length?T.map(t=>t[0]).filter(k=>!s.opp.some(p=>p.k===k&&p.o.n>1)):[];
+ $("out").innerHTML=`<div class=card><h2>2. Opportunity map</h2><div class=kpi><div><b>${n}</b>posts</div><div><b>${R}</b>return</div><div><b>${C}</b>churn</div><div><b>${s.qc}</b>quiet non-return</div></div>
+ <p class=mut>Each theme maps to a driver of the 90-day metric: P(rebook) = P(need arises) × P(Urban Company comes to mind) × P(considered over alternatives) × P(booking succeeds) × P(trusts repeat quality). Fit says whether the customer-side product can move it without discounts, pricing or professional changes. Score = reach × (1 + churn-minus-return gap) × fit weight. It ranks what to validate; it does not predict impact.</p>
+ <div class=sc><table><tr><th>#</th><th>Theme</th><th>Metric driver</th><th>Customer-side fit</th><th>Reach</th><th>Churn − return gap</th><th>Return · churn posts</th><th>Sources</th><th>Score</th><th>Example</th></tr>${th}</table></div></div>
+ <div class=card><h2>Sources, category, household and discovery</h2><div class=sc><table><tr><th>Source</th><th>Posts</th><th>Avg rating</th><th>Churn signals</th></tr>${srcRows().map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table></div>
+ <div class=sc><table><tr><th>Category (as stated)</th><th>Posts</th><th>Top themes</th></tr>${cat}</table></div>
+ <p class=mut>Cities: ${cnt(i=>i.city)}.</p><p class=mut>Household: ${cnt(i=>i.hh||"Not stated")}.</p><p class=mut>How they found it: ${cnt(i=>i.ch||"Not stated")}.</p><p class=mut>Household and discovery are coded only when a post states them, so expect mostly “Not stated”. Treat gaps as interview questions.</p></div>
+ <div class=card><h2>3. Bias lens</h2>
+ <p><b>Negativity skew:</b> ${pc(neg())} of posts carry a churn or 2-star-or-lower signal. Correct it by reweighting (below) and by reading the churn-minus-return gap, not volume.</p>
+ <p class=mut>Reweight by star rating: enter the app’s public star distribution (% of ratings at each level, from its store page).</p>
+ <div class=row>${[1,2,3,4,5].map(k=>`<label>${k}★ <input id=s${k} type=number min=0 max=100 style="width:64px"></label>`).join("")}<button id=rwb>Apply reweighting</button></div><div id=rw></div>
+ <p><b>Silent churners:</b> ${s.qc} of ${s.nonret} non-return posts (${s.nonret?pc(s.qc/s.nonret):"n/a"}) describe no service failure: the customer forgot, had no need, or drifted. That is the nearest public proxy for people who leave no trace, but it is still a proxy. Themes with 0–1 mentions (${silent.length?esc(silent.join(", ")):"none"}) may be unseen, so carry them into interviews.</p>
+ ${R<10?`<p class=warn>Only ${R} return-signal posts: churn-versus-return gaps are unreliable. Add more sources.</p>`:""}</div>
+ ${emergeCard()}<div class=card><h2>4. Opportunity brief</h2><p class=mut>Turns the top customer-side opportunities into evidence, a quote in the customer’s words, an unmet need, a direction, an interview question and what would disprove it.</p><div class=row><button class=p id=bb>Generate opportunity brief</button></div><div id=brief></div></div>
+ <div class=card><h2>5. Golden set: measure the engine</h2><p class=mut>The same 20 posts are drawn every time for the same input (fixed seed), so rules and AI are scored on identical items. Label them before seeing engine labels.</p><div class=row><button id=dg>Draw 20 posts</button><button class=p id=sg>Score agreement</button></div><div id=gold class=sc></div><div id=score></div></div>
+ <div class=card><h2>6. Export</h2><div class=row><button class=p id=exl>Download evidence log (Markdown)</button><button id=ex>Download coded data (JSON)</button></div></div>`;
+ $("bb").onclick=brief;syncGold();$("dg").onclick=draw;$("sg").onclick=score;$("ex").onclick=exp;$("exl").onclick=exLog;$("rwb").onclick=reweight;
+}
+function reweight(){
+ const pop=[1,2,3,4,5].map(k=>parseFloat($("s"+k).value)||0),P=pop.reduce((a,b)=>a+b,0),rated=items.filter(i=>i.rating>=1&&i.rating<=5);
+ if(!P||!rated.length){$("rw").innerHTML="<p class=warn>Enter the star distribution and include ratings in your posts (source|rating|text).</p>";return}
+ const cb=[0,0,0,0,0,0];rated.forEach(i=>cb[Math.round(i.rating)]++);
+ const w=b=>cb[b]?(pop[b-1]/P)/(cb[b]/rated.length):0,W=rated.reduce((a,i)=>a+w(Math.round(i.rating)),0);
+ const rows=T.map(t=>[t[0],rated.filter(i=>i.themes.includes(t[0])).length/rated.length,rated.reduce((a,i)=>a+(i.themes.includes(t[0])?w(Math.round(i.rating)):0),0)/W]).sort((a,b)=>b[2]-a[2]);
+ $("rw").innerHTML=`<p class=mut>Each star level now counts in proportion to its share of the public ratings. Star levels with no posts get zero weight, so collect across all five.</p><div class=sc><table><tr><th>Theme</th><th>Raw</th><th>Reweighted</th></tr>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${pc(r[1])}</td><td>${pc(r[2])}</td></tr>`).join("")}</table></div>`}
+const BR={
+"No post-service follow-up":["Know what to do next, and when, once the job is done","A post-service home-care summary the customer keeps: what was done, when it is next due, what to watch for","After the job was done, what did you expect to happen next, and when?","Interviewees say they did not want any contact after a service"],
+"Reactive, breakdown-triggered need":["Spot problems before they become urgent","A symptom-to-service guide that helps customers notice early signs and know which service fits","Tell me about the last time something broke at home. How did you decide who to call?","Urgent jobs go to whoever is nearest, whatever the customer remembers"],
+"Planned or seasonal need":["Remember recurring maintenance without effort","A personal maintenance calendar built from what the customer says about their home","Which jobs at home do you do on a schedule, and how do you remember them?","Customers already track these reliably elsewhere"],
+"Local or neighbour alternative":["Have a trusted go-to for the next job without asking around","A ‘my home’ list that makes the platform the first saved option for each kind of job","When you needed a different service, who did you ask first, and why them?","The local option wins mainly on price, which is outside the constraints"],
+"Unaware of other services":["Know what else can be handled in one place","Needs-based discovery from the customer’s own home profile, not promotions","Which of these services did you know were available on the app?","Customers who know the range still don’t book other categories"],
+"Rebooking friction":["Get a slot when the need comes up","Help customers plan ahead of peak-demand windows they told us about","Walk me through the last time you tried to book again.","Friction shows up only in a few categories or cities"],
+"Trust and safety":["Feel safe letting a professional into the home","Show what the customer can check before a visit, using information that is already public","What makes you comfortable or uncomfortable with a stranger at home?","Trust concerns are rare among people who already booked once"],
+"Forgot or out of mind":["Recall the option at the moment of need","A light home log the customer controls: what was serviced, when it is due, with reminders they choose","After the job, when did you next think about the app, and why?","Customers remembered but chose another option anyway"],
+"No need arose":["Anticipate real upcoming needs without being pushed","Honest due-date guidance that also says when nothing is needed yet","What has your home needed in the last three months, even small things?","Households genuinely had no needs, so the metric is capped for them"]};
+function brief(){
+ const s=stats(),top=s.opp.filter(p=>p.fit!=="no"&&BR[p.k]).slice(0,3),out=$("brief");
+ if(!top.length){out.textContent="No customer-side opportunity has enough mentions yet. Add more posts.";return}
+ const cav=`<p class=warn>Built from ${s.n} posts (${s.R} return, ${s.C} churn). ${s.R<10||s.C<10?"Too few return or churn posts for the gaps to be reliable. ":""}Every item below is a hypothesis to test in interviews, not a finding.</p>`;
+ out.innerHTML=cav+top.map((p,i)=>{const b=BR[p.k];return `<h3 style="font-size:16px;margin:14px 0 4px">${i+1}. ${esc(p.k)} <span class=mut>(moves: ${esc(p.drv)})</span></h3>
+ <p><b>Evidence:</b> ${pc(p.reach)} of posts; ${p.o.r} of ${s.R} return posts and ${p.o.c} of ${s.C} churn posts; ${p.o.src.size} source${p.o.src.size>1?"s":""}${p.sep==null?"":"; churn minus return gap "+Math.round(100*p.sep)+" pp"}.</p>
+ <p><b>In their words:</b> “${esc(p.o.q.slice(0,180))}”</p><p><b>Unmet need:</b> ${esc(b[0])}</p><p><b>Direction (no discounts, no pricing or professional changes):</b> ${esc(b[1])}</p>
+ <p><b>Interview question:</b> ${esc(b[2])}</p><p><b>What would change my mind:</b> ${esc(b[3])}</p>`}).join("")+
+ `<p class=mut>Excluded because the product can’t move them under the constraints: ${esc(s.opp.filter(p=>p.fit==="no").map(p=>p.k).join(", ")||"none")}. The directions are starting points written for this codebook, not AI-generated.</p>`}
+let gold=[];
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function draw(){const r=rng(7);gold=items.map(i=>[r(),i]).sort((a,b)=>a[0]-b[0]).slice(0,20).map(([,i])=>({id:i.id,text:i.text,eng:(i.rt&&i.rt[0])||OTH,engC:i.ct?(i.ct[0]||OTH):null,me:""}));showGold()}
+function showGold(){
+ $("gold").innerHTML=`<table><tr><th>Post</th><th>Your label</th></tr>${gold.map((g,k)=>`<tr><td>${esc(g.text.slice(0,200))}</td><td><select data-k="${k}"><option value="">Choose…</option>${[...NAMES,OTH].map(o=>`<option${o===g.me?" selected":""}>${esc(o)}</option>`).join("")}</select></td></tr>`).join("")}</table>`;
+ $("gold").onchange=e=>{const k=e.target.dataset.k;if(k!=null)gold[k].me=e.target.value};$("score").innerHTML=""}
+function syncGold(){if(!gold.length)return;gold.forEach(g=>{const i=items[g.id-1];if(i&&i.text===g.text){g.eng=(i.rt&&i.rt[0])||OTH;g.engC=i.ct?(i.ct[0]||OTH):null}});showGold()}
+function agree(L,k){const M=L.filter(g=>g[k]!=null);return M.length?[M.filter(g=>g.me===g[k]).length,M.length]:null}
+function score(){const L=gold.filter(g=>g.me);if(!L.length){$("score").innerHTML="<p class=warn>Label some posts first.</p>";return}
+ const line=(n,x)=>x?`<p><b>${n}: ${x[0]}/${x[1]} (${pc(x[0]/x[1])})</b></p>`:`<p class=mut>${n}: not run yet (click Analyze with AI; your labels are kept).</p>`;
+ const bad=L.filter(g=>g.me!==g.eng||(g.engC!=null&&g.me!==g.engC));
+ $("score").innerHTML=line("Rules agreement",agree(L,"eng"))+line("AI agreement",agree(L,"engC"))+`<p class=mut>With 20 items the margin is roughly ±15–20 points.</p>`+(bad.length?"<p class=mut>Disagreements (copy into your evidence log):</p><ul>"+bad.map(g=>`<li>${esc(g.text.slice(0,120))} — you: <b>${esc(g.me)}</b>, rules: <b>${esc(g.eng)}</b>${g.engC!=null?", AI: <b>"+esc(g.engC)+"</b>":""}</li>`).join("")+"</ul>":"")}
+async function save(name,data){let d=null;try{if(window.claude&&window.claude.use)d=await window.claude.use("downloads")}catch(e){}
+ if(d){try{await d.save({filename:name,data});return}catch(e){if(e&&e.code==="declined")return}}
+ try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:name.endsWith(".md")?"text/markdown":"application/json"}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}catch(e){st("Download didn’t start; copy results from the page instead.",1)}}
+function exp(){save("discovery-engine-output.json",JSON.stringify({generated:new Date().toISOString(),threshold:TH(),items,golden:gold},(k,v)=>k==="vec"||k==="sims"?undefined:v,1))}
+function exLog(){
+ if(!items.length){st("Run an analysis first.",1);return}
+ const s=stats(),L=gold.filter(g=>g.me),a=agree(L,"eng"),b=agree(L,"engC"),f=x=>x?`${x[0]}/${x[1]} (${pc(x[0]/x[1])})`:"not run";
+ const md=["# AI Evidence Log (generated "+new Date().toLocaleDateString("en-CA")+")","","Engine: rules codebook plus in-browser sentence-embedding AI (all-MiniLM-L6-v2), threshold "+TH().toFixed(2)+".","","## Sources and volume","| Source | Posts | Avg rating | Churn signals |","|---|---|---|---|",...srcRows().map(r=>"| "+r.join(" | ")+" |"),"","Total posts coded: "+s.n,"","## Coding snapshot","- Return: "+s.R+"; churn: "+s.C+"; unclear: "+(s.n-s.R-s.C),"- Non-return posts with no service failure (quiet churn): "+s.qc+" of "+s.nonret,"- Posts with a churn or 2-star-or-lower signal: "+pc(neg()),"","## Top opportunity areas (heuristic score, to validate in interviews)","| Theme | Driver | Customer-side fit | Reach | Churn minus return | Score |","|---|---|---|---|---|---|",...s.opp.slice(0,6).map(p=>"| "+[p.k,p.drv,p.fit,pc(p.reach),p.sep==null?"n/a":Math.round(100*p.sep)+" pp",p.score.toFixed(2)].join(" | ")+" |"),"","## Golden set ("+L.length+" labelled)","- Rules agreement: "+f(a),"- AI agreement (threshold "+TH().toFixed(2)+"): "+f(b),"","| # | Post | My label | Rules | AI | Match |","|---|---|---|---|---|---|",...L.map((g,k)=>"| "+[k+1,g.text.slice(0,90).replace(/\|/g,"/"),g.me,g.eng,g.engC==null?"-":g.engC,(g.me===g.eng?"rules ":"")+(g.engC!=null&&g.me===g.engC?"AI":"")||"none"].join(" | ")+" |"),L.length?"":"Golden set not labelled yet."].join("\n");
+ save("evidence-log.md",md)}
+$("demo").onclick=()=>{$("raw").value=DEMO;st("Loaded 12 synthetic lines for testing the pipeline. They are illustrative, not real reviews; don’t cite them as evidence.")};
+$("run").onclick=runRules;$("cl").onclick=runAI;
+$("th").oninput=()=>{$("thv").textContent=TH().toFixed(2)};$("th").onchange=()=>{if(items.some(i=>i.sims)){items.forEach(assignAI);render();st("Re-coded at threshold "+TH().toFixed(2)+".")}};
+$("f").onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;try{const t=await Promise.all(fs.map(f=>f.text()));$("raw").value=t.join("\n").slice(0,300000);st(fs.length+" file"+(fs.length>1?"s":"")+" loaded: "+fs.map(f=>f.name).join(", "))}catch(err){st("Could not read the selected files.",1)}};
+</script></body></html>
