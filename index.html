@@ -79,18 +79,18 @@ function load(){items=parse($("raw").value);if(!items.length){st("Paste at least
 function runRules(){if(!load())return;items.forEach(rules);render();st(items.length+" posts coded with the rule-based tagger."+ihNote())}
 const LIB="https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
 const PROTO={
-"No post-service follow-up":["Nobody followed up after the service was done","I never heard from them again after the job","No reminder or check-in after the visit"],
-"Reactive, breakdown-triggered need":["Something suddenly broke and I needed help urgently","I only call a technician when something stops working","There was a leak and it was an emergency"],
-"Planned or seasonal need":["I get it done every year before the festival","We service the AC before every summer","I book this on a regular schedule"],
-"Local or neighbour alternative":["I called a local plumber my neighbour recommended","I asked family or the society WhatsApp group for someone","My maid knew a person who could do it"],
-"Professional consistency":["A different professional came every time","Quality varies depending on who shows up","I want the same person who came last time"],
-"Unaware of other services":["I didn't know they offered that service","I only use the app for one thing","I wasn't aware they also do repairs"],
-"Price versus value":["It is too expensive compared to local rates","The charges are higher than I expected"],
-"Rebooking friction":["No slots were available when I tried to book again","I had to reschedule several times","The app made it hard to book"],
-"Trust and safety":["I trust the verified professionals","I am not comfortable letting a stranger into my home"],
-"Support and resolution":["Customer care did not resolve my complaint","The refund took weeks"],
-"Forgot or out of mind":["I forgot about the app until I needed something","It slipped my mind that I could book there","I didn't think of using it again"],
-"No need arose":["I haven't needed any service since then","There was nothing else to fix at home"]};
+"No post-service follow-up":["Nobody checked in with me after the job was finished","I never heard from them again once the work was done","There was no reminder or follow-up afterwards"],
+"Reactive, breakdown-triggered need":["Something suddenly stopped working and I needed someone urgently","I only call someone when things break down","It was an emergency and I needed help the same day"],
+"Planned or seasonal need":["I get it done at the same time every year","I book it on a regular schedule before the season changes","It is a routine job I plan in advance"],
+"Local or neighbour alternative":["I called someone my neighbour recommended instead","I asked family or my building group for a contact","Now I use a local person I know rather than the app"],
+"Professional consistency":["A different person came every time","The quality depends on who turns up","I want to book the same person who came last time"],
+"Unaware of other services":["I didn't know they offered that","I only use the app for one kind of job","I had no idea it was available there"],
+"Price versus value":["It costs much more than local options","I was charged more than I expected"],
+"Rebooking friction":["No slots were available when I tried to book","My booking was cancelled or rescheduled by them","The app made booking difficult"],
+"Trust and safety":["I did not feel safe with the person who came","I worry about being cheated or something going missing","I trust them because the people are verified"],
+"Support and resolution":["Customer care did not resolve my complaint","The refund or warranty claim was refused or delayed","I could not reach a human to fix the problem"],
+"Forgot or out of mind":["I forgot about it until I needed something","It slipped my mind that I could book there","I didn't think of using it again"],
+"No need arose":["I haven't needed anything done since","There was nothing else that needed doing at home"]};
 const SIGP={return:["I booked them again","I use it regularly and keep booking","I always book through the app"],churn:["I stopped using the app","I will never book again","I switched to someone else"]};
 const GRP=["The service was bad and the professional did a poor job","I had a problem with the service and complained"];
 let embP=null;
@@ -214,7 +214,7 @@ function exp(){save("discovery-engine-output.json",JSON.stringify({generated:new
 function exLog(){
  if(!items.length){st("Run an analysis first.",1);return}
  const s=stats(),L=gold.filter(g=>g.me),a=agree(L,"eng"),b=agree(L,"engC"),f=x=>x?`${x[0]}/${x[1]} (${pc(x[0]/x[1])})`:"not run";
- const md=["# AI Evidence Log (generated "+new Date().toLocaleDateString("en-CA")+")","","Engine: rules codebook plus in-browser sentence-embedding AI (all-MiniLM-L6-v2), threshold "+TH().toFixed(2)+".","","## Sources and volume","| Source | Posts | Avg rating | Churn signals |","|---|---|---|---|",...srcRows().map(r=>"| "+r.join(" | ")+" |"),"","Total posts coded: "+s.n,"","## Coding snapshot","- Return: "+s.R+"; churn: "+s.C+"; unclear: "+(s.n-s.R-s.C),"- Non-return posts with no service failure (quiet churn): "+s.qc+" of "+s.nonret,"- Posts with a churn or 2-star-or-lower signal: "+pc(neg()),"","## Top opportunity areas (heuristic score, to validate in interviews)","| Theme | Driver | Customer-side fit | Reach | Churn minus return | Score |","|---|---|---|---|---|---|",...s.opp.slice(0,6).map(p=>"| "+[p.k,p.drv,p.fit,pc(p.reach),p.sep==null?"n/a":Math.round(100*p.sep)+" pp",p.score.toFixed(2)].join(" | ")+" |"),"","## Golden set ("+L.length+" labelled)","- Rules agreement: "+f(a),"- AI agreement (threshold "+TH().toFixed(2)+"): "+f(b),"","| # | Post | My label | Rules | AI | Match |","|---|---|---|---|---|---|",...L.map((g,k)=>"| "+[k+1,g.text.slice(0,90).replace(/\|/g,"/"),g.me,g.eng,g.engC==null?"-":g.engC,(g.me===g.eng?"rules ":"")+(g.engC!=null&&g.me===g.engC?"AI":"")||"none"].join(" | ")+" |"),L.length?"":"Golden set not labelled yet."].join("\n");
+ const md=["# AI Evidence Log (generated "+new Date().toLocaleDateString("en-CA")+")","","Engine: rules codebook plus in-browser sentence-embedding AI (all-MiniLM-L6-v2, prototype set v2: reason-only example sentences), threshold "+TH().toFixed(2)+".","","## Sources and volume","| Source | Posts | Avg rating | Churn signals |","|---|---|---|---|",...srcRows().map(r=>"| "+r.join(" | ")+" |"),"","Total posts coded: "+s.n,"","## Coding snapshot","- Return: "+s.R+"; churn: "+s.C+"; unclear: "+(s.n-s.R-s.C),"- Non-return posts with no service failure (quiet churn): "+s.qc+" of "+s.nonret,"- Posts with a churn or 2-star-or-lower signal: "+pc(neg()),"","## Top opportunity areas (heuristic score, to validate in interviews)","| Theme | Driver | Customer-side fit | Reach | Churn minus return | Score |","|---|---|---|---|---|---|",...s.opp.slice(0,6).map(p=>"| "+[p.k,p.drv,p.fit,pc(p.reach),p.sep==null?"n/a":Math.round(100*p.sep)+" pp",p.score.toFixed(2)].join(" | ")+" |"),"","## Golden set ("+L.length+" labelled)","- Rules agreement: "+f(a),"- AI agreement (threshold "+TH().toFixed(2)+"): "+f(b),"","| # | Post | My label | Rules | AI | Match |","|---|---|---|---|---|---|",...L.map((g,k)=>"| "+[k+1,g.text.slice(0,90).replace(/\|/g,"/"),g.me,g.eng,g.engC==null?"-":g.engC,(g.me===g.eng?"rules ":"")+(g.engC!=null&&g.me===g.engC?"AI":"")||"none"].join(" | ")+" |"),L.length?"":"Golden set not labelled yet."].join("\n");
  save("evidence-log.md",md)}
 $("demo").onclick=()=>{$("raw").value=DEMO;st("Loaded 12 synthetic lines for testing the pipeline. They are illustrative, not real reviews; don’t cite them as evidence.")};
 $("run").onclick=runRules;$("cl").onclick=runAI;
