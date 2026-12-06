@@ -1,0 +1,528 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Repeat-Booking Discovery Engine</title>
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#5f5c54;--card:#fff;--bd:#d6d2c6;--acc:#0b5cad;--warn:#9a4a00;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15151a;--fg:#ecebe6;--mut:#a8a59c;--card:#1e1e25;--bd:#3a3a44;--acc:#7db4ee;--warn:#f0a64d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15151a;--fg:#ecebe6;--mut:#a8a59c;--card:#1e1e25;--bd:#3a3a44;--acc:#7db4ee;--warn:#f0a64d;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin:14px 0}
+.mut{color:var(--mut);font-size:14px}.warn{color:var(--warn)}
+textarea{width:100%;min-height:150px;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:10px;font:14px/1.4 ui-monospace,Menlo,Consolas,monospace}
+button,select{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);cursor:pointer}
+button.p{background:var(--acc);color:var(--bg);border-color:var(--acc);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}
+.tr{background:var(--bd);border-radius:5px;height:10px;min-width:70px}.bar{background:var(--acc);height:10px;border-radius:5px}
+.kpi{display:flex;gap:12px;flex-wrap:wrap}.kpi div{flex:1;min-width:110px;border:1px solid var(--bd);border-radius:8px;padding:8px}.kpi b{font-size:22px;display:block}
+#brief{font-size:15px}
+</style></head><body><main>
+<h1>Repeat-Booking Discovery Engine</h1>
+<p class="mut">Finds why customers do or don’t book home services again, from public posts you paste in. It sorts each post by the reason behind booking again or not, compares people who came back with people who left, checks for bias, and measures its own accuracy against 20 posts labelled by hand.</p>
+<div class="card"><h2>1. Load public posts</h2>
+<p class="mut">InstaHelp (quick-service housekeeping) is excluded automatically, matching the case metric. One post per line. Optional format: <code>source|rating|text</code>. Use only public, permitted sources (store reviews, Reddit, YouTube comments, complaint sites, shareholder letters). This page can’t fetch sites itself, so export or paste the text.</p>
+<textarea id="raw" placeholder="Paste posts here…"></textarea>
+<div class="row"><input type="file" id="f" accept=".txt,.csv,.tsv,.md" multiple><button class="p" id="ds">Load the 303 collected posts</button><button id="demo">Load synthetic demo</button><button class="p" id="run">Analyze (rules)</button><button class="p" id="cl">Analyze with AI</button></div>
+<div class="row"><label for="th">AI match threshold</label><input id="th" type="range" min="0.25" max="0.6" step="0.01" value="0.38"><span id="thv">0.38</span><span class="mut">Check it against the 20 hand-labelled posts; a lower value tags more posts.</span></div>
+<p class="mut"><b>How the AI works:</b> a small open-source language model (all-MiniLM-L6-v2, about 23 MB) downloads once and runs on this device. Posts never leave your browser, and there is no API key or cost.</p>
+<p id="st" class="mut" role="status"></p></div>
+<div class="card"><h2>How the data is gathered</h2><p class="mut">Permitted public sources only; never logged-in Urban Company pages or the app. This page analyses text you paste in, so log each batch (source, date, query, count) for the evidence log.</p><ul class="mut" style="margin:0;padding-left:20px"><li><b>Play Store and App Store reviews:</b> the public listing, newest first and each star level separately (all five levels are needed for reweighting).</li><li><b>Reddit:</b> the site’s own search in city subreddits (for example r/bangalore, r/delhi, r/mumbai) for phrases like “urban company again”, “stopped using urban company” and “local plumber or urban company”.</li><li><b>Trustpilot and complaint sites:</b> the public review pages for the company.</li><li><b>YouTube:</b> comments on public cleaning and AC-service videos.</li><li><b>Shareholder letters and earnings calls:</b> passages from the company’s public investor pages.</li></ul></div>
+<div id="out"></div>
+</main><script type="text/plain" id="dsdata">
+Google Play|2|Booked a plumber three days ahead for an urgent job and it was postponed, then cancelled. Electrician and AC visits a year earlier were good, but this put me off.
+Google Play|5|Very handy for getting household jobs done quickly. Easy for older family members too, and professionals explain the scope of work clearly. Highly recommend.
+Google Play|4|Services and staff are generally good, but the company often cancels or reschedules bookings, which disrespects the slot I chose around my schedule.
+Google Play|3|After an at-home laptop repair the wrong operating system was installed. Support said the warranty had expired and ignored me. Says they will never use it again.
+Google Play|2|Paid for a laptop motherboard repair with no breakdown of parts cost. The warranty date in the app was wrong and follow-ups dragged on.
+Google Play|3|The app repeatedly fails to fetch my location and shows errors when going back a page. It works smoothly only occasionally.
+Google Play|5|Easy booking, professional and polite providers, and a consistently satisfying experience at home. Would recommend.
+Google Play|5|Bathroom cleaning was thorough and the professional polite. One of the best cleaning services I have had, and I would book again.
+Google Play|2|First-time booking for sofa-cum-bed cleaning. The service options were confusing to choose and it felt costly for the quality delivered.
+Google Play|5|Our household always used local providers to save money, but after the first service we were satisfied with quality and fair rates, with no supervision or haggling needed.
+Google Play|4|Rates and surcharges have gone up with no loyalty benefit for repeat customers. The carpet wash used only shampoo and no drying machine.
+Google Play|3|Chimney, bathroom, sofa and AC cleaning are good, but an AC repair failed after 18 days, outside the 10-day warranty, and support would not help.
+Google Play|2|Chat support only apologises with no way to reach a person. Missing one call cancels the service and money is deducted, while professionals can skip when they like.
+Google Play|4|Regular customers for three years for my father's haircut and massage, but recent visits have been poor despite complaints and the area is blamed for limited professionals. May discontinue. (City: Ahmedabad)
+Google Play|2|Advertised low prices rise at checkout once fees and taxes are added, which feels deceptive compared with the local market.
+Google Play|4|Wants the app to recommend the right cleaning or service to the customer up front, instead of a professional photographing the job and recommending on arrival.
+Google Play|2|Happy with the professionals and a long-time user of one facial, but the product quality has noticeably declined recently.
+Google Play|5|Bathroom and floors were cleaned very thoroughly with no stains left. Highly recommended.
+Google Play|5|Punctual, polite and hardworking cleaning professional who completed every task thoroughly. Would recommend her to others.
+Google Play|5|Prices are a little higher than local options, but trained staff and complaint support afterwards give peace of mind worth the price.
+Google Play|5|The water purifier works well. After-sales service and two years of free repair with a quick response make it better.
+Google Play|5|Plumber arrived on time and installed taps quickly and correctly. Hassle-free and good value. Recommends it.
+Google Play|5|Relaxing massage that eased my husband's joint pain. Highly recommended.
+Google Play|4|Services are good, but professionals often cannot finish within the booked time and the app will not let me extend it.
+Google Play|5|Technician diagnosed and fixed the fridge within 30 minutes at a reasonable charge. Fully satisfied.
+Google Play|4|Good service, but most professionals speak only Hindi, so my mother depends on me to book. Wants local-language professionals.
+Google Play|5|The cleaning professional did everything asked without argument. Would like to request the same professional again.
+Google Play|5|The bathroom cleaning team was punctual and removed tough hard-water stains from taps and glass. Highly recommended.
+Google Play|3|The app freezes after payment every time, so I must restart it to check the booking. The problem has persisted for months.
+Google Play|5|Technician quickly found and fixed the washing machine fault. Smooth experience. Recommends the service.
+Google Play|5|Deep cleaning of the bathroom was spotless and on time with polite staff. Will definitely book again.
+Google Play|4|Has to reinstall the app several times a day because it hangs, though the service itself is good as always.
+Google Play|5|Had problems with warranty servicing when the AI support was introduced, but everything is fine now.
+Google Play|5|Carpenter was punctual, professional and dedicated. Highly recommends the platform for carpentry.
+Google Play|2|Cannot reach customer care when there is a dispute with a professional, and cash or pay-after-service is no longer allowed, so family members who don't pay online can't book.
+Google Play|4|Offers a wide range of home services but costs a bit more than a local technician. Buy replacement parts yourself because parts bought by the technician carry no warranty.
+Google Play|3|Replacement part cost almost three times the local market price. Paid since it was my first time, but next time I will think twice before calling for this or any service.
+Google Play|5|Always satisfied with every service I have used, whether makeup, spa or cleaning.
+Google Play|5|I use it on and off, and every time I need a service it is there for me. Glad to pay for the convenience.
+Google Play|2|There was no listed option for a fan capacitor change, so the electrician charged far more than a local electrician would.
+Google Play|5|Recommends everyone try the range of services. Jobs are done professionally by efficient, respectful staff.
+Google Play|3|Professionals are very good, but sometimes no professional is available despite booking and I have to pay extra beyond what was paid.
+Google Play|5|Hardworking, thorough professional and a perfectly cleaned bathroom. Highly recommended.
+Google Play|5|Polite, punctual and dedicated staff completed the work efficiently. Highly recommended.
+Google Play|5|Services are always available and support stays with the customer until the problem is resolved.
+Google Play|5|Hardworking, efficient professional who knew the task well and finished on time.
+Google Play|5|Excellent massage professional. Strongly recommends.
+Google Play|5|Recommends the app for doing household work with ease.
+Google Play|3|Even with a Plus subscription, the chatbot will not connect me to a human about a professional who overcharged.
+Google Play|5|The bathroom looked almost new after a thorough, punctual cleaning. Very satisfied.
+Google Play|3|Rebooking a professional I rated five stars costs more. When I chose best available to avoid one person, the app sent that same person, and my preferred morning slot was unavailable.
+Google Play|2|Mould and cracks appeared a month after painting and grouting, and no one came under warranty. After-service is very poor.
+Google Play|3|The professional arrived late, which made the follow-up and resolution annoying.
+Google Play|3|Pest control did not work, and no one visited when I requested service within the warranty period.
+Google Play|5|Efficient, positive cleaner who works quickly. Recommends her for cleaning jobs.
+Google Play|5|Skilled, solid team of professionals. Highly recommended.
+Google Play|1|The cleaning subscription was fairly priced, but after the first round the renewal price for the same plan jumped by about 1,500 rupees, as if they knew I would book again.
+Google Play|1|The professionals could not align wall frames properly, a basic job. Would not recommend.
+Google Play|1|Cannot rebook any salon professional I like; every time a new person is assigned. I used to be able to rebook the same person, and the rebook feature is now pointless.
+Google Play|1|Carpenter arrived late for a small job, demanded about three times the expected amount, and the refund was slow. Would never recommend.
+Google Play|1|Kitchen and bathroom cleaning left stains and grease. Support said the warranty was over within a day. Better to book from another app.
+Google Play|1|Told the advance was refundable, but after cancelling it was declared non-refundable. Taking it to consumer court.
+Google Play|1|Workers rush to the next job and leave work unfinished, take more money than listed, and fees and festival rates keep piling up, making the app pointless.
+Google Play|1|Small plumbing and electrical jobs are expensive once visit and convenience charges are added. AC maintenance is fine, but I now avoid it for cleaning since my own vendors offer the same or better for less.
+Google Play|1|Booked two days ahead and it was cancelled and rescheduled, then the same-day professional switched off their phone. Have moved much of my spending to Yes Madam and the rest will go to Snabbit.
+Google Play|1|An app error caused a double TV-repair booking, and cancelling the duplicate cost a 65 percent fee.
+Google Play|1|Charged unclear cancellation fees and for a service never provided. Would never recommend.
+Google Play|1|The professional marked the job closed without finishing it or diagnosing the issue and charged outside the app. Support gave no full refund, so I can't rely on their professionals.
+Google Play|1|The services are fine, but don't buy their own-brand products: warranty support is hard to reach and asks you to troubleshoot yourself.
+Google Play|1|Two professionals in turn delayed and changed the arrival time four times until I cancelled the washing machine descaling myself.
+Google Play|1|A prepaid pest-control follow-up was rescheduled by the company and then auto-cancelled with no way to rebook. The chatbot asked me to pay again.
+Google Play|1|As a first-time user my booking was rescheduled two or three times after payment. Never going to use it again.
+Google Play|1|The cleaning team argued about paid tasks, avoided the work and left the home poorly cleaned.
+Google Play|1|Installed the app, found nothing useful and deleted it. Reinstalled after a WhatsApp offer, but the coupon did not apply, so uninstalled again.
+Google Play|1|The advance was described as refundable but declared non-refundable on cancelling, and the professional added extra charges on arrival.
+Google Play|1|Charged a cancellation fee even when cancelling minutes after booking with two days to go. Kitchen cleaning is poorly done.
+Google Play|1|A product under the two-year warranty is still faulty after repeated visits from the same person, and the ticket was closed with a small payout.
+Google Play|1|Took time off work for an 8 am AC repair. It was moved to the evening and then to the next morning, costing more leave.
+Google Play|1|Separate visiting and consulting fees feel like a trick. Better to find a local person than rely on the app. My first experience was terrible.
+Google Play|1|Regular customer, but after three days of rescheduling the company said my area is no longer serviceable.
+Google Play|1|Refrigerator repair still pending after 20 days and the technician won't respond, though he collected a five-star rating on the first day.
+Google Play|1|Replacement parts are heavily overpriced. Advises hiring a local technician from the market instead to save a lot.
+Google Play|1|Paid a visit fee, then the technician declared the appliance too old to repair and left with the problem unresolved.
+Google Play|1|An under-qualified installer damaged my TV. Deleting my account and uninstalling.
+Google Play|1|Nobody came for a 2:30 pm booking and no one informed me. The AI chat was useless. Uninstalling.
+Google Play|1|The technician was excellent, but policy did not allow removing the AC for a proper internal clean. Will not use the service again unless that changes.
+Google Play|1|No human customer care, poorly groomed technicians and a chatbot that resolves nothing.
+Google Play|1|A confirmed booking was cancelled and the original slot is not available to rebook.
+Google Play|1|The professional broke a chimney part and left cleaning incomplete. This is not the first time; earlier the service was good.
+Google Play|1|Charged for spare parts though only a switch was replaced, and visit and service fees were billed separately.
+Google Play|1|Booked three times for a geyser repair. The first person said it was not his job, and fees and taxes were not refunded.
+Google Play|1|The unconditional warranty on the purifier was not honoured, and only a bot replies with the same text.
+Google Play|1|Issues are not resolved quickly and the customer has to keep following up.
+Google Play|1|In every package, the last visit is hard to book because no slots show, and the bots stop responding. Done with the app.
+Google Play|1|Bookings are cancelled at the last moment and the same happens on rebooking. Not trustworthy.
+Google Play|1|Fine for low-level cleaning jobs, but avoid expensive painting or waterproofing because warranty service is poor.
+Google Play|1|After a fridge service visit the freezer also stopped working, and the technician only gave a parts estimate.
+Google Play|1|Charged a cancellation fee in 2022 despite cancelling well ahead and refused a waiver. Went from regular customer to zero use for four years and finds plenty of honest alternatives.
+Google Play|1|Cannot pay in the app and there is no chat agent or phone number. Emails get no reply.
+Google Play|1|Used it for office and washroom cleaning, but bookings are repeatedly cancelled citing high demand, so we cannot trust it.
+Google Play|1|The company is slow to replace filters under warranty for its own purifier. Advises not buying it.
+Google Play|1|Three failed bookings in a row: a plumber who could not find the address and left, then two no-shows.
+Google Play|4|Good range of services, but the listing should state exactly what is included. Cobweb cleaning turned out to cover only the fan.
+Google Play|5|Great service. Asks the company to keep professional quality high.
+Google Play|4|My first booking was a no-show with slow support, but I gave a second chance and it went smoothly. Will keep using the service.
+Google Play|5|The smart lock is high quality and support has been excellent.
+Google Play|5|Convenient for home and salon services, with simple booking, trained punctual professionals, clear pricing and a wide range.
+Google Play|4|The painters missed a wall, broke an adapter and asked for a five-star rating in front of me. Not fully satisfied.
+Google Play|5|Quick, efficient fix for a toilet seat, flush tank and leak. Happy the right person was sent.
+Google Play|5|Requests a floor-only machine cleaning option sized by flat.
+Google Play|5|Excellent professional service that makes you feel cared for.
+Google Play|5|Every service provider so far has been well behaved and done an excellent job.
+Google Play|4|Full cleaning of an empty 2BHK was mostly satisfying; the marble cleaning was excellent, but the mosaic floors were less well done.
+Google Play|4|Updated after my purifier complaint was resolved. Good service, but support chat should connect customer, technician and care team directly.
+Google Play|5|Very quick, easy service with trained, skilled staff.
+Google Play|3|Customer care was good, but drilling holes is priced per hole, so for ten or more holes it is better to buy a drill myself.
+Google Play|2|Paid online upfront and the professional never came. Advises paying only after work is done; no refund yet.
+Google Play|5|In cities house help is hard to find and expensive, so their cleaning is good value and top quality.
+Google Play|5|Excellent work by a courteous professional. Would happily book the same work again and again.
+Google Play|4|The home page keeps disappearing, so I have to delete and reinstall the app every time.
+Google Play|5|Have used their services for four years and notice improvement every time.
+Google Play|5|Have used the platform for a few years and every household issue got sorted promptly. Plan to keep using it.
+Google Play|3|Same prices in small and big cities, some basic jobs like geyser installation are not listed, and professionals quote above an already higher-than-local price.
+Google Play|4|Very good service, though some categories cost slightly more than local providers.
+Google Play|3|Offers mostly go to new users while loyal repeat customers get nothing. Wants regular customers recognised.
+Google Play|2|A power switch light that worked before the job stopped working after it.
+Google Play|3|Professional service, but frequent cancellations will lose loyal customers as competition grows.
+Google Play|5|Have used their services for 11 to 12 years; professionals are humble experts.
+Google Play|2|Very good service but very high rates; suggests going local.
+Trustpilot|1|The professional never arrived and gave no notice for a paid slot. Will use Snabbit next time.
+Trustpilot|1|One of two booked services was cancelled because both could not be done together, and only a small refund was given.
+Trustpilot|1|The purifier started making noise a day after servicing and the company wanted payment for another visit. Won't recommend it unless service improves.
+Trustpilot|1|An untrained technician used the wrong chemical and damaged bathroom fittings. Will never book this service again.
+Trustpilot|1|The purifier malfunctioned within two days of servicing and no one came after the complaint.
+Trustpilot|1|Sofa cleaning left stains and damage, a revisit made it worse, and kitchen tiles were damaged. A waste of money.
+Trustpilot|1|Calls it the worst service received and advises against all of the company's services.
+Trustpilot|1|Charged a cancellation fee carried over from a 2023 booking and refused a refund. (City: Mumbai)
+Trustpilot|1|The purifier still gives salty, high-TDS water after several engineer visits, and no replacement was offered.
+Trustpilot|2|Five staff were promised but three came, the job took about eight hours, and the cleaning was poor.
+Trustpilot|1|Paid for an AC repair that did not fix the problem. Prefers their regular technician.
+Trustpilot|1|Last-minute cancellations left them stranded even though money and coupons were offered. Says to avoid the company.
+Trustpilot|1|The same washing machine fault returned within 15 days, but the warranty covered only five days, so a new booking was needed.
+Trustpilot|1|Only says they were charged 700 rupees to install a capacitor.
+ConsumerComplaints.in||Cleaners used a harsh chemical that damaged the tiles in a new home, and follow-up took weeks. (City: Hyderabad)
+ConsumerComplaints.in||A paid AC service never happened and the assigned professional did not visit despite follow-ups. (City: Hyderabad)
+ConsumerComplaints.in||The kitchen chimney stopped working two days after servicing. (City: Coimbatore)
+ConsumerComplaints.in||Cleaners did poor work and left mid-job after a dispute over ratings, even on a rebooked visit. Complaints went unanswered. (City: Hyderabad)
+ConsumerComplaints.in||The professional never arrived, and repeated rescheduling wasted several days of leave. (City: Gurugram)
+ConsumerComplaints.in||The AC was removed improperly, so I paid extra for reinstallation. (City: Hyderabad)
+ConsumerComplaints.in||The repair failed, the technician kept the appliance for months, and the promised refund never came. (City: Gurugram)
+ConsumerComplaints.in||Bookings had no professional contact details and a visiting professional was rude, so I cancelled both bookings. (City: Nizamabad)
+ConsumerComplaints.in||The technician refilled gas without fixing the leak, the AC failed two days later, and I hired an outside technician.
+App Store||The stylist went to the wrong address despite a correct booking, support refunded instead of rescheduling, and both bookings were cancelled.
+App Store||A six-session massage package brought unreliable professionals, cancellation charges and payment disputes. Recommends another company.
+App Store||The amount charged differed from the app, a cancellation got only a partial refund, and they will not use the service again.
+App Store||The cleaner came late and left the home partly cleaned, so other cleaners were hired to finish.
+Google Play (Kimola sample)||The service may be fine, but there is no customer service phone line, which is a serious problem for reporting fraud.
+Google Play (Kimola sample)||During a festival there were delay notices, then a cancellation after a wait and a 200-rupee cancellation fee.
+Google Play (Kimola sample)||Praises punctual, professional staff. (City: Mumbai)
+Google Play (Kimola sample)||Products and service are excellent.
+Google Play (Kimola sample)||The service was very good, but prices are high enough that I hesitate before booking.
+Google Play (Kimola sample)||A switch repair did not include the part, which was unclear at booking, and the extra charge felt unfair compared with local electricians.
+UC website (curated)|5|Helpful, well-mannered staff who handled tough stains skilfully. (City: Mumbai)
+UC website (curated)|5|A pleasant, cooperative team throughout the home cleaning. (City: Mumbai)
+UC website (curated)|5|Excellent home cleaning. (City: Mumbai)
+UC website (curated)|5|Very good work. Asks to keep the same arrangement. (City: Mumbai)
+UC website (curated)|5|Good work. (City: Mumbai)
+UC website (curated)|5|A professional crew that listened to feedback and worked accurately. Recommends them. (City: Bengaluru)
+UC website (curated)|5|A punctual team that left the home spotless. (City: Bengaluru)
+UC website (curated)|5|A very punctual and professional team. (City: Bengaluru)
+UC website (curated)|5|Felt more like routine housework than deep cleaning, with basic vacuum tools, though staff redid the areas I asked for. (City: Gurugram)
+UC website (curated)|5|A well-behaved, capable team. Would book again. (City: Gurugram)
+UC website (curated)|5|A thorough, detail-focused, professional team. (City: Gurugram)
+UC website (curated)|5|Careful, enthusiastic cleaners. Strongly recommends them. (City: Gurugram)
+YouTube||Asks what the full-home cleaning cost before deciding.
+YouTube||Asks whether the service is available in Mathura, Uttar Pradesh, and how to book it.
+YouTube||Festive cleaning is a big stress for women at home, and this showed a way out. Writes from Odisha.
+YouTube||Asks whether a machine is used on the floors.
+YouTube||The company's own technicians tell you to call them directly next time and skip the app.
+YouTube||The same technicians work for both platforms, so the brand makes little difference.
+YouTube||Says the company does not matter; it comes down to the technician.
+YouTube||Only the indoor unit was cleaned and the outdoor unit was not touched.
+YouTube||The AC lost gas after every service from this company, while the other platform's first service was fine, so prefers the other platform.
+YouTube||Worries about paying upfront and then nobody turning up.
+YouTube||The technician was abusive, damaged property and made me share the OTP without fixing anything, and support did not help. Advises never using the service.
+YouTube||Says this company's AC service is the best.
+YouTube||Jokes that winter has arrived, so why get the AC serviced now.
+YouTube||Always uses their services because they are economical and the best.
+YouTube||The services are very hygienic, which is the best part.
+YouTube||Booked a salon service for Karwa Chauth last year but did not get the glow expected, so never called them again.
+YouTube||Has used their salon service and found it excellent.
+YouTube||Hygienic and fits your own schedule. Liked the service.
+YouTube||Doing a cleaning first and pest control afterwards works better.
+YouTube||Customers should not wipe or scrub sprayed areas after pest control because it cancels the effect; a semi-dry cloth is enough.
+YouTube||Asks how long to wait before using the kitchen again after pest control.
+YouTube||Asks whether the spray smells strongly before booking, as strong sprays bother them.
+YouTube||Asks whether gel or only spray is used on the first visit.
+YouTube||The partners did very bad work every time and used bad language.
+YouTube||Calls it a total waste that does not work.
+Team-BHP forum||Fed up paying for an annual AC treatment of 3,000 to 4,000 rupees every summer on my inverter split, so I am considering an old window unit instead.
+Team-BHP forum||Every year both AC units are taken down for pressure cleaning and gas top-up by a technician I know personally and trust.
+Team-BHP forum||Repair technicians commonly claim a gas leak to earn extra; you can check the compressor's current draw yourself before agreeing.
+Team-BHP forum||Called an Urban Company technician when the AC stopped in the afternoon heat. He measured it, found no gas leak and explained the compressor was only tripping from the heat. (City: Delhi)
+Team-BHP forum||Our window AC was professionally serviced only three times in 14 years and the compressor has now failed. A professional wash every two years at least is needed.
+Team-BHP forum||Books Urban Company AC service just before summer each year, at the end of February. (City: Bangalore)
+Team-BHP forum||Was once told gas was low and charged a lot for a refill, so now hesitant to call Urban Company for AC service again.
+Team-BHP forum||They try the low-gas upsell every time, especially on old ACs, so I photograph the pressure gauge and compare it with a chart before agreeing.
+Team-BHP forum||My regular technician services the AC every four months with a brush and wants to dismantle it for a pressure wash. (City: Chennai)
+Team-BHP forum||Cleans the outdoor AC unit myself once a year before summer starts. (City: Bangalore)
+Team-BHP forum||Used Urban Company's AC service both times and was very happy; their in-place pressure wash is easier than dismantling the unit. (City: Bangalore)
+Team-BHP forum||A known local technician broke a part and caused a gas leak that cost about 11,000 rupees, so now wary of technicians, but will try Urban Company's in-place wash once. (City: Chennai)
+Team-BHP forum||With a five-year extended warranty, the brand's technicians have dismantled and cleaned the AC several times at no cost.
+Team-BHP forum||Got bathroom deep cleaning done multiple times through Urban Company, but hard-water stains on the floor tiles came back, so we tried painting the tiles ourselves. (City: Chennai)
+Team-BHP forum||Removed hard-water deposits myself with supermarket acid cleaners; the stains come back within a few months. (City: Chennai)
+Team-BHP forum||Uses a household toilet cleaner to remove scale from tiles without calling anyone.
+Reddit||The technician said the display board was unrepairable and fitted a replacement panel that carries a different model's name, then became unreachable. Please stick to regular stuff like plumbing, cleaning and other services; never go to Urban Company for home appliance repairs. (City: Bangalore)
+Reddit||Third party service providers are only good for house cleaning and similar work. For appliances I check the brand, call its helpline or WhatsApp, and they send someone within a day or two. Even if it costs a little more, you have peace of mind. Good experience so far with Samsung, LG, Havells and Elica this way. (City: Bangalore)
+Reddit||Urban Company has far better support and quality than NoBroker; the workers are under scrutiny at each step. Some bad apples, but largely my experience is that they are a bit expensive but thorough. (City: Bangalore)
+Reddit||Haier's own service just redirects you to the nearest authorised technician, who is basically the same people who are also on Urban Company. (City: Bangalore)
+Reddit||At least you can catch hold of the brand if something goes wrong. Urban Company is totally unreliable for this. (City: Bangalore)
+Reddit||It is very hard to hold brand technicians accountable; brands always protect their contracted people. (City: Bangalore)
+Reddit||They are not too good with house cleaning services either. (City: Bangalore)
+Reddit||The fridge cleaning professional damaged the freezer; after I complained, support got it repaired for free. Later the Urban Company water purifier technician quoted 3,000 rupees for a filter change, and the local guy did it for 400. (City: Bangalore)
+Reddit||I spent 3,000 rupees on a water filter candle change with an Urban Company technician last week. (City: Bangalore)
+Reddit||I buy filter candles online and change them myself. (City: Bangalore)
+Reddit||The technician, rated 4.9 with over 1,000 ratings, did the routine cleaning, then claimed a leak and a tilt and quoted 7,000 rupees to refit the unit. I declined, pushed a loose panel back into place myself, and have had no leak for six months. All it needed was the 350 rupee routine clean. They have ways of getting their ratings up. (City: Bangalore)
+Reddit||A repair person from a Google search quoted 10,000 rupees for a new panel. The brand's customer care charged a 500 rupee visit, found a loose wire, and that was all. (City: Bangalore)
+Reddit||The technician replaced my AC capacitor and fan with a different brand that lasted a few days. I had enough of Urban Company by then, so I called the brand service, which fitted original parts within a week. Total loss about 8,000 rupees. (City: Bangalore)
+Reddit||They wanted 1,500 rupees just to inspect the microwave board, with no guarantee, so I sent him away. If you find a good handyman, keep him closer than your spouse. (City: Bangalore)
+Reddit||The good old days, when my father would note down their numbers in a brown diary. (City: Bangalore)
+Reddit||The worker made a mess, did a shoddy putty job and vanished with the paint we bought. Support could not reach him and gave a full refund, and we hired someone through personal connections. Urban Company needs to do follow-ups and check on these things, or offer an option to request a different worker. (City: Bangalore)
+Reddit||The technician quoted 2,500 rupees, then 1,600, to replace the oven touch panel. Samsung customer care said the panel costs 700 plus about 250 for the visit. (City: Bangalore)
+Reddit||Urban Company has a warranty, so claim it. (City: Bangalore)
+Reddit||The chimney repair person first replaced the fan, which failed in a couple of days, then the motor; it now makes a weird sound and he is unreachable. (City: Bangalore)
+Reddit||Samsung and other brands have also outsourced service to local vendors, with the same kind of scams. (City: Bangalore)
+Reddit||Got an office TV panel fixed through them because of the 6-month warranty. They used cheap parts and the same problem was back in 20 days; now they want 8,000 rupees for the motherboard. Complaining to Urban Company did not help. (City: Bangalore)
+Reddit||I only do stuff like cleaning, carpentry and electrical handiwork from Urban Company. Home appliances are better serviced by the brand's own service people. (City: Bangalore)
+Reddit||Contact the brand helpline for repairs, so at least if anything goes wrong you can hold them to account. (City: Bangalore)
+Reddit||The electrician swapped my cooler's original motor for a noisy local one while I wasn't watching. His rating was 4.75, so being referred by a company is no guarantee. They all insist we pay them directly rather than through the app, which affects the warranty. (City: Bangalore)
+Reddit||At installation the Aquaguard technician told me to keep the TDS mixing valve on so the membrane lasts longer, and admitted it means they don't get frequent service calls. It stopped feeling like advice. (City: Bangalore)
+Reddit||The cheapest solution I've found is to buy a local RO; replacing it costs about the same as maintaining an expensive one. You can also buy RO kits on Amazon and replace the filters yourself. (City: Bangalore)
+Reddit||I shifted to a different purifier after facing issues with technicians who don't understand that their job is to help us, not lecture us on what is cheap for us. (City: Bangalore)
+Reddit||Don't buy RO purifiers in Whitefield; we went through 2 units in 6 years and maintenance is too high. Go for a Livpure or DrinkPrime subscription and save your money. (City: Bangalore)
+Reddit||If your RO gets clogged fast, add a pre-filter yourself. It is easy and cheap to replace and increases the life of the RO. (City: Bangalore)
+Reddit||Always use the authorised service centre for most repairs and services. They may be costly, but they come with more expertise and accountability. (City: Bangalore)
+Reddit||It's my go-to for any home-related work, from the smallest job like fixing a leaking tap to repainting the complete home. I have never faced any issues till date; the people who come are extremely professional and mostly very skilled. (City: Bangalore)
+Reddit||Have been using Urban Company for 3 to 4 years: hair, face, massage, nails, bathroom and balcony cleaning, painting, carpenter. 95% of the time the service has been excellent. I prefer it over parlours for salon services because they maintain standardisation, while parlours charge a hefty amount for sub-par service. (City: Bangalore)
+Reddit||Have taken their hair styling a couple of times and never been disappointed. (City: Bangalore)
+Reddit||Used their makeup service in March and was not disappointed. I recommend choosing the use-your-own-products option when booking. (City: Bangalore)
+Reddit||I have used it frequently for haircut and shave and find them quite professional and timely. Used their cleaning services a couple of times as well; it was alright, no complaints but nothing fancy. (City: Bangalore)
+Reddit||Interned with them. Their managed services are usually high quality because of the tests and training; the non-managed ones are a mixed bag where you have to go off reviews. (City: Bangalore)
+Reddit||They may be good, but on average they cost twice as much for the services I was looking for compared to my local society guy. (City: Bangalore)
+Reddit||You pay for the convenience: you can get any kind of service at the click of a button. (City: Bangalore)
+Reddit||Have been using it for a couple of years for grooming, plumbing and cleaning. Very convenient, hassle-free most of the time, safe and good on price. (City: Bangalore)
+Reddit||Stopped going to expensive salons after being charged 3,000 rupees for a customised cut. Now my trusted stylist from Urban Company gives me the best haircuts at home for under 750 including a tip. I also use it for bathroom cleaning, house cleaning and miscellaneous jobs. Never been disappointed yet. (City: Bangalore)
+Reddit||Have used them for my wife's manicure and pedicure and for massages for both of us, with no issues; a massage at home is a much better experience than a spa. (City: Bangalore)
+Reddit||I use it for haircut and shave. Found a very professional and friendly professional, and I only book with him since then. Also used it for a geyser repair once, a good experience too. (City: Bangalore)
+Reddit||The electrician for my cooler's water pump cut open the wiring, then quoted 1,000 rupees for a pump I saw online for 200. I refused, he left the wires cut, and I still paid 400 for the visit. It felt fraudulent, so I uninstalled the app the same day. (City: Bangalore)
+Reddit||For a deep cleaning, three men arrived who were different from those shown in the app; they refused the work and became aggressive, and we shut the door because we felt unsafe. The helpline did not work, and customer care called back an hour later. Please be extra careful. (City: Bangalore)
+Reddit||As a single woman, not once has an Urban Company professional made me feel uncomfortable. The paper trail when you book is an additional layer of safety. (City: Bangalore)
+Reddit||Signed up for weekly bathroom cleaning, but they keep cancelling on me; they haven't visited twice in a month since July. (City: Bangalore)
+Reddit||Have used them in my own house and my elderly parents' house; no issues so far and pretty happy. (City: Bangalore)
+Reddit||Pretty trustable for most jobs, but the price is steep, so choose services accordingly; for example a haircut if there is no good salon nearby. The experience has always been good. (City: Bangalore)
+Reddit||Be careful: there is no active customer support, and you have to deal with an AI bot if something goes wrong.
+Reddit||Used it for fridge and washing machine repairs; very professional service and one of the most useful apps I have seen. (City: Bangalore)
+Reddit||Have been using it for more than 3 years in Bangalore with no issues so far; they are professional and punctual. (City: Bangalore)
+Reddit||Have done many small jobs through them, like replacing a switch and cleaning the kitchen and bathroom. The price might be high, but getting small-scale work done in Bengaluru is difficult. (City: Bangalore)
+Reddit||A regular user for 4 to 5 years: I use their at-home salon services every month, and they are my go-to for RO servicing, bathroom deep cleaning, small plumbing and carpentry. I can also book services for my parents through the app, the most convenient part, because it is a hassle to find service people otherwise. Service is good, sometimes great, rarely poor. (City: Bangalore)
+Reddit||I use both Urban Company and NoBroker; both are reliable and trustworthy. (City: Bangalore)
+Reddit||Have used it for the past 3 years; reliable and safe. (City: Bangalore)
+Reddit||Used it today to clean two bathrooms; the job was done well with no issues. (City: Bangalore)
+Reddit||With my Kent UV purifier I need all the internal filters changed every 3 to 4 months, which costs around 2,800 rupees; otherwise the water drips and fills the tank very slowly. (City: Bangalore)
+Reddit||My purifier has a sensor that starts beeping when the service is due, and in a major city the service is timely and quick. (City: Bangalore)
+Reddit||I'm a student renting a top-floor flat. When summer came the AC was not working, so I called a repair guy and paid 500 rupees for the servicing from my own pocket; he said the coil is gone and it will cost about 7,000 to get it running. I'm leaving in 2 months, so I asked the landlord to pay, and she wants me to pay half. (City: Delhi)
+Reddit||The AC technician said it's a 5-plus year old AC and the coil needs replacing around every 5 years, so I don't see why I should pay for it. I already paid for the cleaning and maintenance, which is usually paid by the tenant. (City: Delhi)
+Reddit||These AC repair people will fool you if you don't have the knowledge. (Translated from Hindi.) (City: Delhi)
+Reddit||Find a jugaad mechanic who can get the cooling back for 2,000 to 3,000 rupees, instead of the 7,000 repair. (Translated from Hinglish.) (City: Delhi)
+Reddit||Don't fix the AC for two months; ask a local electrician shop for a spare cooler in running condition, which may cost 800 to 1,000 a month. Furniture-rental apps charge more than 1,000 a month. (City: Delhi)
+Reddit||Make the landlord get the AC repaired and get the warranty in their name. If you get it repaired yourself, the warranty becomes your headache; if they do and it breaks again, it is their responsibility. (City: Delhi)
+Reddit||I'll give up and pay my 2,500 share, because renting a cooler costs almost the same for 2 to 3 months and shifting to another place is a hassle right now. (City: Delhi)
+Reddit||My PC kept shutting down a few seconds after starting. I tried almost everything to fix it myself and gave up. I dropped the idea of Urban Company and went to Nehru Place instead, where a shop found a faulty power switch and fixed it. (City: Delhi)
+Reddit||You're in central Delhi, so Nehru Place isn't far; head to one of the computer shops there and they'll diagnose the problem for you. (City: Delhi)
+Reddit||I got my laptop repaired twice: first a broken hinge, where the person checked it, quoted 3,000 and replaced the screen back and hinge; then when the hard disk stopped working I called the guy again and he replaced it with an SSD. (City: Delhi)
+Reddit||Just got my AC serviced by Urban Company. It was so dirty afterwards that I had to pay another professional to clean it once they were done. This was the last time; a complete waste of money. (City: Delhi)
+Reddit||Don't book service from this app. I had my AC serviced by them and it hasn't worked since. (Translated from Hinglish.) (City: Delhi)
+Reddit||Have you considered that the AC is simply old and it isn't their fault? All three of my ACs have had gas leaks at different times, and I always stay in the room while they service. If an AC runs 5 to 6 years on one gas refill that's plenty good; next time I'll buy a better brand. (Translated from Hinglish.) (City: Delhi)
+Reddit||I understand it's Diwali time and demand is high, but a 200 rupee surge fee is too much when the earliest slot is two days away and every slot carries the surcharge. Is there any alternative for kitchen cleaning? (City: Delhi)
+Reddit||Just did it ourselves over the weekend. (Translated from Hinglish.) (City: Delhi)
+Reddit||We did most of it ourselves too; only the chimney and stove are left. Last time my mother did those herself and got scratches on her hands. (Partly translated from Hinglish.) (City: Delhi)
+Reddit||Ask your neighbour whether they can spare their maid for a day and pay an extra 500 to 600 to get it done; otherwise no one is free until the Diwali cleaning is over. (Translated from Hinglish.) (City: Delhi)
+Reddit||I used to call a local maalishwala home and pay 300 to 400 rupees. I've called Urban Company for AC cleaning, electrical work, a furniture fix and house cleaning, but never for salon or massage. Reviews seem mixed because it varies by locality and which masseur is available in the area. (City: Mumbai)
+Reddit||Last time I read in the newspaper, a local AC repair guy hired through them burned down someone's house in Mumbai. I would never trust such unicorns for these services. (City: Mumbai)
+Reddit||Booked it for the elders at home 3 to 4 times; they seem to like it. (City: Mumbai)
+Reddit||Their spa service is generally not good; you won't like it if you've had a massage at a 4-star or 5-star hotel or a well-reputed spa. (City: Mumbai)
+Reddit||They have decent and reliable services; I have used it before. (City: Mumbai)
+Reddit||I'm a bit sceptical about whether to book a massage through Urban Company or go to some local place. (City: Mumbai)
+Reddit||I booked a laptop repair. The technician came 3.5 hours late, said he had to take the laptop to change parts, then disappeared with it, stopped answering and cancelled the booking. Customer support only sent automated messages asking for 24 or 72 hours. More than 36 hours later he returned it, working. (City: Hyderabad)
+Reddit||Still, I'd suggest everyone stick to house and bathroom cleanups and beauty treatments. Don't trust Urban Company for expensive electronics, especially if you need urgent repairs. (City: Hyderabad)
+Reddit||Never hand a laptop or phone to unauthorised repair people. Let them inspect and give a report, ask them to order the parts with a receipt, and go with your device on the day of repair. (City: Hyderabad)
+Reddit||For categories like these they assign technicians from nearby shops, who are never satisfied with the minimum charge; book an AC clean-up and they say the gas has run out. Sadly there's no alternative to the app if you don't have trusted contacts. After a few blunders I stopped using the app and now pay the technicians who come to our office. (City: Hyderabad)
+Reddit||I haven't had a bad experience. Years ago their technicians took my TV for 3 days and replaced the display. Recently it burnt out again after I'd moved cities, and they came, ordered the part and replaced it at home. (City: Hyderabad)
+Reddit||Urban Company used to be so good 5 years back; now we are better off with the local guys. (City: Hyderabad)
+Reddit||Two years back the carpenter we booked brought a helper who turned out to be drunk, and we later found a gold chain missing. The company was no help; the carpenter himself tracked down the helper and got it back. (City: Hyderabad)
+</script><script>
+const OTH="Other / none";
+const T=[
+["No follow-up after the job","After service",/follow.?up|no one (called|contacted|checked)|never (heard|called)|check.?in|reminder/i],
+["Sudden breakdown","Need recognition",/suddenly|broke|leak|emergency|urgent|only when|stopped working|not working/i],
+["Planned or seasonal need","Need recognition",/before (the )?(summer|diwali|monsoon|winter)|diwali|festival|every (year|month|season)|annual/i],
+["Local person instead","Choosing provider",/neighbou?r|local (guy|person|plumber|electrician|shop)|my (maid|plumber|electrician|guy)|whatsapp|society group|family|relative|friend/i],
+["Same professional","Service quality",/different (person|professional|guy|technician)|same (professional|person|guy|technician)|inconsistent|quality (varies|dropped)|not the same/i],
+["Unaware of other services","Need recognition",/didn.?t know|did not know|not aware|only (use|used|for)|other services|also offer/i],
+["Price versus value","Choosing provider",/expensive|costly|overpriced|price|cheaper|charges/i],
+["Trouble rebooking","Rebooking",/slot|unavailable|not available|reschedul|cancel|hard to book|app (crash|slow|bug)|no (professional|technician)/i],
+["Trust and safety","Choosing provider",/trust|safe|background|stranger|theft|verified/i],
+["Customer care problems","After service",/refund|redo|support|complaint|customer care|warranty|resolv/i],
+["Forgot about it","Recall at need",/forgot|slipped my mind|didn.?t (think|remember)|out of mind/i],
+["No need since","Need recognition",/haven.?t needed|didn.?t need|no need|nothing (else )?to (fix|repair|clean)/i]];
+const NAMES=T.map(t=>t[0]);
+const CAT=[["AC / appliance",/\bac\b|air condition|fridge|washing machine|geyser|\bro\b|appliance/i],["Deep cleaning",/deep clean|bathroom clean|kitchen clean|sofa|cleaning/i],["Salon / beauty",/salon|facial|waxing|haircut|massage|beauty|manicure|spa\b/i],["Plumber",/plumb|\btap\b|leak|pipe/i],["Electrician",/electric|wiring|switch/i],["Pest control",/pest|cockroach|termite/i],["Painting / repair",/paint|carpent|repair|furniture/i]];
+const CITY=/delhi|mumbai|bengaluru|bangalore|gurgaon|gurugram|hyderabad|pune|chennai|kolkata|noida/i;
+const CHURN=/never (again|going to|use|book)|never\b[^.]{0,40}\bagain|won.?t (book|use)|will not (use|book)|not (going to|gonna) use|(stop|stopped|quit) (using|booking)|will stop|switched (to|over)|uninstall|delet(e|ing) (my )?(account|the app)|\bmoved (to|a lot|much)\b|done with|zero use|haven.?t (booked|used)|uses? other (platforms|apps)|(use|try|book) (snabbit|pronto|slash|yes madam)|snabbit is|other apps are|recommends? (another|other)|competitor (helped|bailed)|better to (find|book|hire|employ)|(hire|find) a local|discontinue|now (an )?avoid|avoid (it|the company)/i;
+const RET=/\b(book|use|using|booked|used)\b[^.]{0,25}\bagain|will (definitely )?(book|use)\b|would book again|regular (customer|user)s?\b|been using|using (it|the app|uc|urban company )?since|since 20\d\d|on and off|always (book|use|satisfied)|\bloyal\b|long-time|continue (to use|using|to engage)|keep using|looking forward to using|request the same|second chance|every day for|\b(used|using|availing)\b[^.]{0,40}\b(for|since|from)\b[^.]{0,15}\b(\d+|a few|two|three|four|five|many)\b[^.]{0,10}\byears?|\bboth times\b|\bmultiple times through\b|done multiple times|\bgo-to\b|\ba couple of times\b|\bused it frequently\b|\bonly book with\b|\bmany (small )?jobs\b|\bmy trusted\b|\bevery month\b/i;
+const sig=t=>CHURN.test(t)?"churn":RET.test(t)?"return":"unclear";
+const DRV={"No follow-up after the job":["Remembering Urban Company","yes"],"Sudden breakdown":["A need coming up","partly"],"Planned or seasonal need":["A need coming up","yes"],"Local person instead":["Choosing who to call","partly"],"Same professional":["Trusting the next visit","no"],"Unaware of other services":["Remembering Urban Company","yes"],"Price versus value":["Price","no"],"Trouble rebooking":["Booking going through","partly"],"Trust and safety":["Trusting the next visit","partly"],"Customer care problems":["Trusting the next visit","no"],"Forgot about it":["Remembering Urban Company","yes"],"No need since":["A need coming up","partly"]};
+const HH=[["With kids",/kids?\b|child|baby|toddler/i],["Elderly parents",/parents|mother|father|elderly|in-laws?/i],["Bachelor / PG / flatmates",/bachelor|\bpg\b|flatmate|roommate/i],["Renting / tenant",/\brent(ed|ing)?\b|tenant|landlord/i],["Working couple",/working couple|both (of us )?work/i]];
+const CH=[["Friend or family referral",/(friend|colleague|neighbou?r|relative)s? (told|suggested|recommended|referred)|recommended (it|by)|referral/i],["Search or ads",/google|searched|saw an ad|instagram|facebook/i],["App store",/app store|play store ad|downloaded/i],["Society / RWA",/society|rwa|apartment group/i]];
+const GR=/refund|\bbad\b|worst|poor|late|no.?show|rude|damage|overcharg|waste|disappoint|complaint|redo|unprofessional|scam|didn.?t show/i;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DEMO=`Play Store|2|Booked AC service in Delhi. Technician was fine but nobody followed up after, and when the geyser broke I just called my neighbour’s plumber.
+Play Store|5|Booked deep cleaning before Diwali again this year. Same professional came, I book every year before the festival.
+Reddit|3|I only use Urban Company for salon. Didn’t know they also do plumbing or pest control until a friend said.
+Play Store|1|Different technician each time and quality varies. Won’t book again, switched to a local guy from our society WhatsApp group.
+Reddit|4|AC service was great, but the app shows no slots most evenings so I rescheduled twice and gave up the second time.
+Trustpilot|2|Price is higher than local rates for a simple tap repair. Used once, never again.
+Reddit|5|Regular user for waxing and facials in Bengaluru, always book through the app because I trust the verified professionals.
+YouTube|3|Cleaning was good. Honestly I forgot about the app until my bathroom started leaking and by then I had already asked my maid’s husband.
+Play Store|2|Refund took weeks after a redo request. Customer care kept closing the complaint. Uninstalled.
+Reddit|4|We book AC servicing every summer before it gets hot, but for everything else we ask family for a contact.
+Reddit|3|Used it once for a bathroom deep clean and it went fine. Honestly forgot about the app and haven’t needed anything since.
+Play Store|4|Found it through a friend who recommended it when we moved into a rented flat with two kids. Booked again for the AC every summer.`;
+let items=[];
+function st(m,w){$("st").textContent=m;$("st").className=w?"warn":"mut"}
+const IH=/insta ?help|insta ?maid|instamaid|insta (service|saver|gold|regular|active)|urban insta/i;let IHX=0;
+const ihNote=()=>IHX?" "+IHX+" InstaHelp line"+(IHX>1?"s were":" was")+" excluded, as the case metric does not count InstaHelp.":"";
+function parse(raw){const L=raw.split(/\n+/).map(s=>s.trim()).filter(s=>s.length>15);IHX=L.filter(s=>IH.test(s)).length;return L.filter(s=>!IH.test(s)).map((s,i)=>{const p=s.split("|");const o=p.length>=3?{source:p[0].trim(),rating:parseFloat(p[1])||null,text:p.slice(2).join("|").trim()}:{source:"pasted",rating:null,text:s};return {id:i+1,...o,themes:[],signal:"unclear",cat:"Unspecified",city:"Unspecified",by:"rules"}})}
+function rules(it){const pick=L=>{const x=L.find(c=>c[1].test(it.text));return x?x[0]:"Not stated"};it.hh=pick(HH);it.ch=pick(CH);it.gr=GR.test(it.text);it.themes=T.filter(t=>t[2].test(it.text)).map(t=>t[0]);it.signal=sig(it.text);const c=CAT.find(c=>c[1].test(it.text));it.cat=c?c[0]:"Unspecified";const m=it.text.match(CITY);it.city=m?m[0][0].toUpperCase()+m[0].slice(1).toLowerCase():"Unspecified";it.rt=it.themes.slice()}
+function load(){items=parse($("raw").value);if(!items.length){st("Paste at least one post (15+ characters per line).",1);return false}return true}
+function runRules(){if(!load())return;items.forEach(rules);render();st(items.length+" posts coded with the rule-based tagger."+ihNote())}
+const LIB="https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
+const PROTO={
+"No follow-up after the job":["Nobody checked in with me after the job was finished","I never heard from them again once the work was done","There was no reminder or follow-up afterwards"],
+"Sudden breakdown":["Something suddenly stopped working and I needed someone urgently","I only call someone when things break down","It was an emergency and I needed help the same day"],
+"Planned or seasonal need":["I get it done at the same time every year","I book it on a regular schedule before the season changes","It is a routine job I plan in advance"],
+"Local person instead":["I called someone my neighbour recommended instead","I asked family or my building group for a contact","Now I use a local person I know rather than the app"],
+"Same professional":["A different person came every time","The quality depends on who turns up","I want to book the same person who came last time"],
+"Unaware of other services":["I didn't know they offered that","I only use the app for one kind of job","I had no idea it was available there"],
+"Price versus value":["It costs much more than local options","I was charged more than I expected"],
+"Trouble rebooking":["No slots were available when I tried to book","My booking was cancelled or rescheduled by them","The app made booking difficult"],
+"Trust and safety":["I did not feel safe with the person who came","I worry about being cheated or something going missing","I trust them because the people are verified"],
+"Customer care problems":["Customer care did not resolve my complaint","The refund or warranty claim was refused or delayed","I could not reach a human to fix the problem"],
+"Forgot about it":["I forgot about it until I needed something","It slipped my mind that I could book there","I didn't think of using it again"],
+"No need since":["I haven't needed anything done since","There was nothing else that needed doing at home"]};
+const SIGP={return:["I booked them again","I use it regularly and keep booking","I always book through the app"],churn:["I stopped using the app","I will never book again","I switched to someone else"]};
+const GRP=["The service was bad and the professional did a poor job","I had a problem with the service and complained"];
+let embP=null;
+function embedder(){if(!embP){embP=(async()=>{const m=await import(LIB);if(m.env)m.env.allowLocalModels=false;
+ const p=await m.pipeline("feature-extraction","Xenova/all-MiniLM-L6-v2",{progress_callback:x=>{if(x&&x.status==="progress"&&/onnx/.test(x.file||""))st("Downloading the AI model (one time): "+Math.round(x.progress||0)+"%")}});
+ return async t=>(await p(t,{pooling:"mean",normalize:true})).tolist()})();embP.catch(()=>{embP=null})}return embP}
+const dot=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s};
+const best=(v,P)=>Math.max(...P.map(p=>dot(v,p)));
+let PV=null;
+async function protoVecs(E){if(PV)return PV;const names=Object.keys(PROTO),all=[];names.forEach(k=>PROTO[k].forEach(s=>all.push(s)));
+ const sg=[...SIGP.return,...SIGP.churn,...GRP],V=await E([...all,...sg]);let i=0;const th={};names.forEach(k=>{th[k]=PROTO[k].map(()=>V[i++])});
+ PV={th,ret:SIGP.return.map(()=>V[i++]),chu:SIGP.churn.map(()=>V[i++]),gr:GRP.map(()=>V[i++])};return PV}
+const TH=()=>parseFloat($("th").value);
+function assignAI(it){if(!it.sims)return;const t=TH(),e=Object.entries(it.sims).sort((a,b)=>b[1]-a[1]);
+ it.themes=e[0][1]>=t?e.filter(x=>x[1]>=Math.max(t,e[0][1]-0.04)).slice(0,3).map(x=>x[0]):[];it.ct=it.themes.slice()}
+async function runAI(){
+ if(!load())return;items.forEach(rules);
+ if(items.length>1500){st("AI mode handles up to 1,500 posts per run; using the first 1,500.",1);items=items.slice(0,1500)}
+ let E;try{st("Loading the AI model…");E=await embedder()}catch(e){render();st("Couldn’t load the AI model (it needs internet once, about 23 MB). Showing rule-based coding instead.",1);return}
+ try{const P=await protoVecs(E);
+  for(let i=0;i<items.length;i+=16){st("AI is reading posts "+(i+1)+"–"+Math.min(i+16,items.length)+" of "+items.length+"…");
+   const ch=items.slice(i,i+16),V=await E(ch.map(c=>c.text.slice(0,600)));
+   ch.forEach((it,k)=>{const v=V[k];it.vec=v;it.sims={};for(const n in P.th)it.sims[n]=best(v,P.th[n]);
+    if(it.signal==="unclear"){const r=best(v,P.ret),c=best(v,P.chu);if(Math.max(r,c)>=0.45&&Math.abs(r-c)>=0.05)it.signal=r>c?"return":"churn"}
+    if(!it.gr&&best(v,P.gr)>=0.5)it.gr=true;it.by="ai";assignAI(it)});
+   await new Promise(r=>setTimeout(r,0))}
+  render();st("Done. "+items.length+" posts coded by the in-browser AI at threshold "+TH().toFixed(2)+"."+ihNote());
+ }catch(e){render();st("The AI pass stopped partway. Showing what was coded so far.",1)}
+}
+const STOP=new Set("i me my we our you your it its the a an and or but if so to of in on at for with from by is was were be been are am have has had do did not no this that these those they them their there then than as just very also can could would will about after before when what which who into out up all any some more most only other again once even still too really get got one urban company uc app service services booked book booking time".split(" "));
+function clusters(){const pool=items.filter(i=>i.vec&&!i.themes.length);if(pool.length<6)return{pool,cl:[]};
+ const k=Math.min(5,Math.floor(pool.length/3)),r=rng(11);let C=[];const used=new Set();
+ while(C.length<k){const j=Math.floor(r()*pool.length);if(!used.has(j)){used.add(j);C.push(pool[j].vec.slice())}}
+ let A=[];for(let it=0;it<15;it++){A=pool.map(p=>{let b=0,bs=-2;C.forEach((c,ci)=>{const s=dot(p.vec,c);if(s>bs){bs=s;b=ci}});return b});
+  C=C.map((c,ci)=>{const m=pool.filter((p,pi)=>A[pi]===ci);if(!m.length)return c;const s=new Array(c.length).fill(0);m.forEach(p=>p.vec.forEach((x,d)=>s[d]+=x));const n=Math.hypot(...s)||1;return s.map(x=>x/n)})}
+ const words=t=>t.toLowerCase().match(/[a-z]{3,}/g)||[],df={};pool.forEach(p=>new Set(words(p.text)).forEach(w=>df[w]=(df[w]||0)+1));
+ const cl=C.map((c,ci)=>{const m=pool.filter((p,pi)=>A[pi]===ci);if(!m.length)return null;const tf={};m.forEach(p=>new Set(words(p.text)).forEach(w=>{if(!STOP.has(w))tf[w]=(tf[w]||0)+1}));
+  const kw=Object.entries(tf).filter(x=>x[1]>1||m.length<3).sort((a,b)=>(b[1]/(df[b[0]]||1)*b[1])-(a[1]/(df[a[0]]||1)*a[1])).slice(0,5).map(x=>x[0]);
+  const rep=m.map(p=>[dot(p.vec,c),p]).sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>x[1].text);return{n:m.length,kw,rep}}).filter(Boolean).sort((a,b)=>b.n-a.n);
+ return{pool,cl}}
+const pc=x=>Math.round(100*x)+"%";
+const quiet=i=>i.signal!=="return"&&(i.themes.includes("Forgot about it")||i.themes.includes("No need since")||(i.signal==="churn"&&!i.gr));
+const fitW={yes:1,partly:.6,no:.1};
+const neg=()=>items.filter(i=>i.signal==="churn"||(i.rating&&i.rating<=2)).length/items.length;
+const cnt=f=>{const m={};items.forEach(i=>{const k=f(i);m[k]=(m[k]||0)+1});return Object.entries(m).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+" "+v).join(" · ")};
+function stats(){
+ const n=items.length,R=items.filter(i=>i.signal==="return").length,C=items.filter(i=>i.signal==="churn").length;
+ const by={};T.forEach(t=>by[t[0]]={n:0,r:0,c:0,q:"",qs:-1,src:new Set()});
+ items.forEach(i=>i.themes.forEach(h=>{const o=by[h];o.n++;o.src.add(i.source);if(i.signal==="return")o.r++;if(i.signal==="churn")o.c++;const qs=i.themes.length===1?2:i.themes[0]===h?1:0;if(qs>o.qs){o.q=i.text;o.qs=qs}}));
+ const opp=Object.entries(by).filter(e=>e[1].n).map(([k,o])=>{const d=DRV[k]||["","no"];const sep=R&&C?(o.c/C-o.r/R):null;const reach=o.n/n;return{k,o,drv:d[0],fit:d[1],reach,sep,score:reach*(1+Math.max(0,sep||0))*fitW[d[1]]}}).sort((a,b)=>b.score-a.score);
+ return{n,R,C,opp,nonret:items.filter(i=>i.signal!=="return").length,qc:items.filter(quiet).length};
+}
+function srcRows(){const m={};items.forEach(i=>{const o=m[i.source]=m[i.source]||{n:0,s:0,sn:0,c:0};o.n++;if(i.rating){o.s+=i.rating;o.sn++}if(i.signal==="churn")o.c++});return Object.entries(m).map(([k,o])=>[k,o.n,o.sn?(o.s/o.sn).toFixed(1):"n/a",pc(o.c/o.n)])}
+function emergeCard(){if(!items.some(i=>i.vec))return `<div class=card><h2>Posts that matched no reason</h2><p class=mut>Run Analyze with AI to group the posts that fit none of the 12 reasons, to check whether a reason is missing.</p></div>`;
+ const {pool,cl}=clusters();return `<div class=card><h2>Posts that matched no reason</h2><p class=mut>${pool.length} posts matched none of the 12 reasons at this setting. The AI groups them by meaning. If a group shares a clear reason, add it to the list, so the list grows from the data rather than from my assumptions.</p>${cl.length?cl.map((c,i)=>`<p><b>Group ${i+1} · ${c.n} posts</b> · key words: ${esc(c.kw.join(", ")||"n/a")}</p><ul class=mut>${c.rep.map(t=>`<li>${esc(t.slice(0,160))}</li>`).join("")}</ul>`).join(""):"<p class=mut>Fewer than 6 unmatched posts, so nothing to cluster.</p>"}</div>`}
+function render(){
+ const s=stats(),n=s.n,R=s.R,C=s.C;
+ const th=s.opp.map((p,k)=>`<tr><td>${k+1}</td><td>${esc(p.k)}</td><td>${esc(p.drv)}</td><td>${esc(p.fit)}</td><td>${pc(p.reach)}</td><td>${p.sep==null?"n/a":(p.sep>=0?"+":"")+Math.round(100*p.sep)+" points"}</td><td>${p.o.r}/${R} · ${p.o.c}/${C}</td><td>${p.o.src.size}</td><td><b>${p.score.toFixed(2)}</b></td><td class=mut>${esc(p.o.q.slice(0,110))}</td></tr>`).join("");
+ const cats={};items.forEach(i=>{(cats[i.cat]=cats[i.cat]||[]).push(i)});
+ const cat=Object.entries(cats).sort((a,b)=>b[1].length-a[1].length).map(([k,a])=>{const m={};a.forEach(i=>i.themes.forEach(h=>m[h]=(m[h]||0)+1));const top=Object.entries(m).sort((x,y)=>y[1]-x[1]).slice(0,2).map(x=>x[0]).join("; ")||"no theme matched";return `<tr><td>${esc(k)}</td><td>${a.length}</td><td>${esc(top)}</td></tr>`}).join("");
+ const silent=s.opp.length?T.map(t=>t[0]).filter(k=>!s.opp.some(p=>p.k===k&&p.o.n>1)):[];
+ $("out").innerHTML=`<div class=card><h2>2. Opportunity map</h2><div class=kpi><div><b>${n}</b>posts</div><div><b>${R}</b>came back</div><div><b>${C}</b>left</div><div><b>${s.qc}</b>quietly drifted away</div></div>
+ <p class=mut>Each reason is tied to a step a customer goes through before booking again: a need comes up, Urban Company comes to mind, it is picked over other options, the booking goes through, and they trust the next visit. “Fixable” says whether Urban Company could act on it from the customer’s side, without discounts, pricing or changes to professionals. Score = share of posts × (1 + gap) × fixable weight (yes 1, partly 0.6, no 0.1). It ranks what to test in interviews; it does not predict impact.</p>
+ <div class=sc><table><tr><th>#</th><th>Reason</th><th>Step it affects</th><th>Fixable from customer side?</th><th>Share of posts</th><th>Gap (left minus came back)</th><th>Came back · left</th><th>Sources</th><th>Score</th><th>Example</th></tr>${th}</table></div></div>
+ <div class=card><h2>Sources, services, households and how people found Urban Company</h2><div class=sc><table><tr><th>Source</th><th>Posts</th><th>Avg rating</th><th>Posts saying they left</th></tr>${srcRows().map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table></div>
+ <div class=sc><table><tr><th>Service (as stated)</th><th>Posts</th><th>Most common reasons</th></tr>${cat}</table></div>
+ <p class=mut>Cities: ${cnt(i=>i.city)}.</p><p class=mut>Household: ${cnt(i=>i.hh||"Not stated")}.</p><p class=mut>How they found it: ${cnt(i=>i.ch||"Not stated")}.</p><p class=mut>Household and how people found the app are recorded only when a post states them, so expect mostly “Not stated”. Treat gaps as interview questions.</p></div>
+ <div class=card><h2>3. Bias check</h2>
+ <p><b>Too many complaints:</b> ${pc(neg())} of posts are complaints (the person left, or gave 2 stars or fewer). Correct for this by reweighting (below) and by reading the gap between people who left and people who came back, not raw counts.</p>
+ <p class=mut>Reweight by star rating: enter the app’s public star distribution (% of ratings at each level, from its store page).</p>
+ <div class=row>${[1,2,3,4,5].map(k=>`<label>${k}★ <input id=s${k} type=number min=0 max=100 style="width:64px"></label>`).join("")}<button id=rwb>Apply reweighting</button></div><div id=rw></div>
+ <p><b>People who quietly stop:</b> ${s.qc} of ${s.nonret} posts that don’t say the person came back (${s.nonret?pc(s.qc/s.nonret):"n/a"}) describe no service failure: the customer forgot, had no need, or drifted. That is the nearest public proxy for people who leave no trace, but it is still a proxy. Reasons with 0–1 mentions (${silent.length?esc(silent.join(", ")):"none"}) may be unseen, so carry them into interviews.</p>
+ ${R<10?`<p class=warn>Only ${R} posts say the person came back, so the gaps are unreliable. Add more sources.</p>`:""}</div>
+ ${emergeCard()}<div class=card><h2>4. Opportunity brief</h2><p class=mut>Turns the top customer-side opportunities into evidence, a quote in the customer’s words, an unmet need, a direction, an interview question and what would disprove it.</p><div class=row><button class=p id=bb>Generate opportunity brief</button></div><div id=brief></div></div>
+ <div class=card><h2>5. Hand check: 20 posts</h2><p class=mut>The same 20 posts are drawn every time for the same input (fixed seed), so rules and AI are scored on the same posts. Label each one before looking at what the engine said.</p><div class=row><button id=dg>Draw 20 posts</button><button class=p id=sg>Score agreement</button></div><div id=gold class=sc></div><div id=score></div></div>
+ <div class=card><h2>6. Export</h2><div class=row><button class=p id=exl>Download evidence log (Markdown)</button><button id=ex>Download coded data (JSON)</button></div></div>`;
+ $("bb").onclick=brief;syncGold();$("dg").onclick=draw;$("sg").onclick=score;$("ex").onclick=exp;$("exl").onclick=exLog;$("rwb").onclick=reweight;
+}
+function reweight(){
+ const pop=[1,2,3,4,5].map(k=>parseFloat($("s"+k).value)||0),P=pop.reduce((a,b)=>a+b,0),rated=items.filter(i=>i.rating>=1&&i.rating<=5);
+ if(!P||!rated.length){$("rw").innerHTML="<p class=warn>Enter the star distribution and include ratings in your posts (source|rating|text).</p>";return}
+ const cb=[0,0,0,0,0,0];rated.forEach(i=>cb[Math.round(i.rating)]++);
+ const w=b=>cb[b]?(pop[b-1]/P)/(cb[b]/rated.length):0,W=rated.reduce((a,i)=>a+w(Math.round(i.rating)),0);
+ const rows=T.map(t=>[t[0],rated.filter(i=>i.themes.includes(t[0])).length/rated.length,rated.reduce((a,i)=>a+(i.themes.includes(t[0])?w(Math.round(i.rating)):0),0)/W]).sort((a,b)=>b[2]-a[2]);
+ $("rw").innerHTML=`<p class=mut>Each star level now counts in proportion to its share of the public ratings. Star levels with no posts get zero weight, so collect across all five.</p><div class=sc><table><tr><th>Reason</th><th>Before reweighting</th><th>After reweighting</th></tr>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${pc(r[1])}</td><td>${pc(r[2])}</td></tr>`).join("")}</table></div>`}
+const BR={
+"No follow-up after the job":["Know what to do next, and when, once the job is done","A post-service home-care summary the customer keeps: what was done, when it is next due, what to watch for","After the job was done, what did you expect to happen next, and when?","Interviewees say they did not want any contact after a service"],
+"Sudden breakdown":["Spot problems before they become urgent","A symptom-to-service guide that helps customers notice early signs and know which service fits","Tell me about the last time something broke at home. How did you decide who to call?","Urgent jobs go to whoever is nearest, whatever the customer remembers"],
+"Planned or seasonal need":["Remember recurring maintenance without effort","A personal maintenance calendar built from what the customer says about their home","Which jobs at home do you do on a schedule, and how do you remember them?","Customers already track these reliably elsewhere"],
+"Local person instead":["Have a trusted go-to for the next job without asking around","A ‘my home’ list that makes the platform the first saved option for each kind of job","When you needed a different service, who did you ask first, and why them?","The local option wins mainly on price, which is outside the constraints"],
+"Unaware of other services":["Know what else can be handled in one place","Needs-based discovery from the customer’s own home profile, not promotions","Which of these services did you know were available on the app?","Customers who know the range still don’t book other categories"],
+"Trouble rebooking":["Get a slot when the need comes up","Help customers plan ahead of peak-demand windows they told us about","Walk me through the last time you tried to book again.","Friction shows up only in a few categories or cities"],
+"Trust and safety":["Feel safe letting a professional into the home","Show what the customer can check before a visit, using information that is already public","What makes you comfortable or uncomfortable with a stranger at home?","Trust concerns are rare among people who already booked once"],
+"Forgot about it":["Recall the option at the moment of need","A light home log the customer controls: what was serviced, when it is due, with reminders they choose","After the job, when did you next think about the app, and why?","Customers remembered but chose another option anyway"],
+"No need since":["Anticipate real upcoming needs without being pushed","Honest due-date guidance that also says when nothing is needed yet","What has your home needed in the last three months, even small things?","Households genuinely had no needs, so the metric is capped for them"]};
+function brief(){
+ const s=stats(),top=s.opp.filter(p=>p.fit!=="no"&&BR[p.k]).slice(0,3),out=$("brief");
+ if(!top.length){out.textContent="No customer-side opportunity has enough mentions yet. Add more posts.";return}
+ const cav=`<p class=warn>Built from ${s.n} posts (${s.R} came back, ${s.C} left). ${s.R<10||s.C<10?"Too few came-back or left posts for the gaps to be reliable. ":""}Every item below is a hypothesis to test in interviews, not a finding.</p>`;
+ out.innerHTML=cav+top.map((p,i)=>{const b=BR[p.k];return `<h3 style="font-size:16px;margin:14px 0 4px">${i+1}. ${esc(p.k)} <span class=mut>(moves: ${esc(p.drv)})</span></h3>
+ <p><b>Evidence:</b> ${pc(p.reach)} of posts; ${p.o.r} of ${s.R} who came back and ${p.o.c} of ${s.C} who left; ${p.o.src.size} source${p.o.src.size>1?"s":""}${p.sep==null?"":"; gap "+Math.round(100*p.sep)+" points"}.</p>
+ <p><b>In their words:</b> “${esc(p.o.q.slice(0,180))}”</p><p><b>Unmet need:</b> ${esc(b[0])}</p><p><b>Direction (no discounts, no pricing or professional changes):</b> ${esc(b[1])}</p>
+ <p><b>Interview question:</b> ${esc(b[2])}</p><p><b>What would change my mind:</b> ${esc(b[3])}</p>`}).join("")+
+ `<p class=mut>Excluded because the product can’t move them under the constraints: ${esc(s.opp.filter(p=>p.fit==="no").map(p=>p.k).join(", ")||"none")}. The directions are fixed starting points written for each reason, not generated by the AI.</p>`}
+let gold=[];
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function draw(){const r=rng(7);gold=items.map(i=>[r(),i]).sort((a,b)=>a[0]-b[0]).slice(0,20).map(([,i])=>({id:i.id,text:i.text,eng:(i.rt&&i.rt[0])||OTH,engC:i.ct?(i.ct[0]||OTH):null,me:""}));showGold()}
+function showGold(){
+ $("gold").innerHTML=`<table><tr><th>Post</th><th>Your label</th></tr>${gold.map((g,k)=>`<tr><td>${esc(g.text.slice(0,200))}</td><td><select data-k="${k}"><option value="">Choose…</option>${[...NAMES,OTH].map(o=>`<option${o===g.me?" selected":""}>${esc(o)}</option>`).join("")}</select></td></tr>`).join("")}</table>`;
+ $("gold").onchange=e=>{const k=e.target.dataset.k;if(k!=null)gold[k].me=e.target.value};$("score").innerHTML=""}
+function syncGold(){if(!gold.length)return;gold.forEach(g=>{const i=items[g.id-1];if(i&&i.text===g.text){g.eng=(i.rt&&i.rt[0])||OTH;g.engC=i.ct?(i.ct[0]||OTH):null}});showGold()}
+function agree(L,k){const M=L.filter(g=>g[k]!=null);return M.length?[M.filter(g=>g.me===g[k]).length,M.length]:null}
+function score(){const L=gold.filter(g=>g.me);if(!L.length){$("score").innerHTML="<p class=warn>Label some posts first.</p>";return}
+ const line=(n,x)=>x?`<p><b>${n}: ${x[0]}/${x[1]} (${pc(x[0]/x[1])})</b></p>`:`<p class=mut>${n}: not run yet (click Analyze with AI; your labels are kept).</p>`;
+ const bad=L.filter(g=>g.me!==g.eng||(g.engC!=null&&g.me!==g.engC));
+ $("score").innerHTML=line("Rules agreement",agree(L,"eng"))+line("AI agreement",agree(L,"engC"))+`<p class=mut>With 20 items the margin is roughly ±15–20 points.</p>`+(bad.length?"<p class=mut>Posts where we disagreed:</p><ul>"+bad.map(g=>`<li>${esc(g.text.slice(0,120))} — you: <b>${esc(g.me)}</b>, rules: <b>${esc(g.eng)}</b>${g.engC!=null?", AI: <b>"+esc(g.engC)+"</b>":""}</li>`).join("")+"</ul>":"")}
+async function save(name,data){let d=null;try{if(window.claude&&window.claude.use)d=await window.claude.use("downloads")}catch(e){}
+ if(d){try{await d.save({filename:name,data});return}catch(e){if(e&&e.code==="declined")return}}
+ try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:name.endsWith(".md")?"text/markdown":"application/json"}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}catch(e){st("Download didn’t start; copy results from the page instead.",1)}}
+function exp(){save("discovery-engine-output.json",JSON.stringify({generated:new Date().toISOString(),threshold:TH(),items,golden:gold},(k,v)=>k==="vec"||k==="sims"?undefined:v,1))}
+function exLog(){
+ if(!items.length){st("Run an analysis first.",1);return}
+ const s=stats(),L=gold.filter(g=>g.me),a=agree(L,"eng"),b=agree(L,"engC"),f=x=>x?`${x[0]}/${x[1]} (${pc(x[0]/x[1])})`:"not run";
+ const md=["# AI Evidence Log (generated "+new Date().toLocaleDateString("en-CA")+")","","Engine: keyword rules plus an in-browser AI language model (all-MiniLM-L6-v2, prototype set v2: reason-only example sentences), threshold "+TH().toFixed(2)+".","","## Sources and volume","| Source | Posts | Avg rating | Posts saying they left |","|---|---|---|---|",...srcRows().map(r=>"| "+r.join(" | ")+" |"),"","Total posts coded: "+s.n,"","## Coding snapshot","- Came back: "+s.R+"; left: "+s.C+"; unclear: "+(s.n-s.R-s.C),"- Non-return posts with no service failure (quietly drifted away): "+s.qc+" of "+s.nonret,"- Complaints (left, or 2 stars or fewer): "+pc(neg()),"","## Top opportunity areas (heuristic score, to validate in interviews)","| Reason | Step it affects | Fixable? | Share of posts | Gap | Score |","|---|---|---|---|---|---|",...s.opp.slice(0,6).map(p=>"| "+[p.k,p.drv,p.fit,pc(p.reach),p.sep==null?"n/a":Math.round(100*p.sep)+" points",p.score.toFixed(2)].join(" | ")+" |"),"","## Hand check ("+L.length+" labelled)","- Rules agreement: "+f(a),"- AI agreement (threshold "+TH().toFixed(2)+"): "+f(b),"","| # | Post | My label | Rules | AI | Match |","|---|---|---|---|---|---|",...L.map((g,k)=>"| "+[k+1,g.text.slice(0,90).replace(/\|/g,"/"),g.me,g.eng,g.engC==null?"-":g.engC,(g.me===g.eng?"rules ":"")+(g.engC!=null&&g.me===g.engC?"AI":"")||"none"].join(" | ")+" |"),L.length?"":"Hand check not labelled yet."].join("\n");
+ save("evidence-log.md",md)}
+$("ds").onclick=()=>{$("raw").value=$("dsdata").textContent.trim();st("Loaded the 303 public posts collected on 2–5 December 2026 (InstaHelp already removed). Now click Analyze (rules) or Analyze with AI.")};
+$("demo").onclick=()=>{$("raw").value=DEMO;st("Loaded 12 synthetic lines for testing the pipeline. They are illustrative, not real reviews; don’t cite them as evidence.")};
+$("run").onclick=runRules;$("cl").onclick=runAI;
+$("th").oninput=()=>{$("thv").textContent=TH().toFixed(2)};$("th").onchange=()=>{if(items.some(i=>i.sims)){items.forEach(assignAI);render();st("Re-coded at threshold "+TH().toFixed(2)+".")}};
+$("f").onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;try{const t=await Promise.all(fs.map(f=>f.text()));$("raw").value=t.join("\n").slice(0,300000);st(fs.length+" file"+(fs.length>1?"s":"")+" loaded: "+fs.map(f=>f.name).join(", "))}catch(err){st("Could not read the selected files.",1)}};
+</script></body></html>
